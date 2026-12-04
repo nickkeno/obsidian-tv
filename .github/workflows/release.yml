@@ -36,8 +36,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
-        if: steps.ver.outputs.skip != 'true'
       - name: Build
         if: steps.ver.outputs.skip != 'true'
         run: ./gradlew --no-daemon :app:assembleRelease -Pobsidian.repo=${{ github.repository }}
