@@ -27,9 +27,9 @@ A custom home screen for Fire TV (Fire OS 7/8, built for a Hisense 43QD6QF on Fi
 - Settings > Restore points > **Undo everything** puts Amazon's home, screensaver and disabled apps back. Then uninstall Obsidian from Fire TV settings if you want.
 
 ## Updates
-Bump `versionCode` and `versionName` in `app/build.gradle.kts`, commit, then push a tag `v<versionName>`. GitHub Actions builds the APK and makes a Release; the TV shows "Update to ..." in Settings (or press Check for updates).
+Bump `versionCode` and `versionName` in `app/build.gradle.kts`, commit and push to `main`. GitHub Actions sees the new version, builds the APK and makes a Release; the TV shows "Update to ..." in Settings (or press Check for updates).
 
-First install link for Downloader: `https://github.com/<owner>/<repo>/releases/latest/download/Obsidian-TV.apk`
+First install link for Downloader: `https://github.com/nickkeno/obsidian-tv/releases/latest/download/Obsidian-TV.apk`
 
 ## Build
 ```

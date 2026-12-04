@@ -1,32 +1,52 @@
 name: Release APK
 
-# Push a tag like v1.0.1 (matching versionName in app/build.gradle.kts) and this
-# builds the APK and attaches it to a GitHub Release. The TV's Update button picks it up.
+# Every push to main reads versionName from app/build.gradle.kts. If there is no
+# Release v<versionName> yet, this builds the APK and publishes it. So to ship an
+# update: bump versionCode + versionName, push to main. The TV's Update button picks it up.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Read version
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VER" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx Obsidian-TV.apk; then
+            echo "Release v$VER already has the APK, nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-java@v4
+        if: steps.ver.outputs.skip != 'true'
         with:
           distribution: temurin
           java-version: "21"
       - uses: android-actions/setup-android@v3
+        if: steps.ver.outputs.skip != 'true'
       - name: Build
+        if: steps.ver.outputs.skip != 'true'
         run: ./gradlew --no-daemon :app:assembleRelease -Pobsidian.repo=${{ github.repository }}
       - name: Publish release
+        if: steps.ver.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
         run: |
           cp app/build/outputs/apk/release/app-release.apk Obsidian-TV.apk
-          TAG="${GITHUB_REF_NAME}"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Obsidian $TAG" --notes "Install: Settings > Check for updates on the TV."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --title "Obsidian $TAG" --notes "Install: Settings > Check for updates on the TV. First install: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/Obsidian-TV.apk"
           gh release upload "$TAG" Obsidian-TV.apk --clobber
