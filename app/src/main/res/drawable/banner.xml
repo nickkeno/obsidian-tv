@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="320" android:endY="180"
+                android:startColor="#FF1A1530" android:endColor="#FF050508" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="270" android:centerY="20" android:gradientRadius="170"
+                android:startColor="#667B5CFF" android:endColor="#007B5CFF" />
+        </aapt:attr>
+    </path>
+    <!-- Faceted obsidian shard -->
+    <path android:fillColor="#FF2B2540" android:pathData="M160,28 L198,70 L184,150 L136,150 L122,70 Z" />
+    <path android:fillColor="#FF3D3460" android:pathData="M160,28 L198,70 L160,96 Z" />
+    <path android:fillColor="#FF19152A" android:pathData="M160,28 L122,70 L160,96 Z" />
+    <path android:fillColor="#FF241E3A" android:pathData="M122,70 L160,96 L136,150 Z" />
+    <path android:fillColor="#FF4A3F78" android:pathData="M198,70 L160,96 L184,150 Z" />
+    <path android:fillColor="#FF110E1E" android:pathData="M160,96 L136,150 L184,150 Z" />
+    <path android:strokeColor="#999B8CFF" android:strokeWidth="1.2" android:fillColor="#00000000"
+        android:pathData="M160,28 L198,70 L184,150 L136,150 L122,70 Z M160,28 L160,96 M122,70 L160,96 L198,70 M160,96 L136,150 M160,96 L184,150" />
+</vector>

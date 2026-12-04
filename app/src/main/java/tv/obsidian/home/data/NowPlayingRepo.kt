@@ -1,0 +1,105 @@
+package tv.obsidian.home.data
+
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import tv.obsidian.home.system.MediaListenerService
+
+data class NowPlaying(
+    val pkg: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val art: Bitmap?,
+    val playing: Boolean,
+)
+
+/**
+ * Watches media sessions (Apple Music, Spotify, YouTube, Plex...) through the notification-listener
+ * permission, which the setup step grants over ADB.
+ */
+class NowPlayingRepo(private val ctx: Context) {
+    private val _state = MutableStateFlow<NowPlaying?>(null)
+    val state: StateFlow<NowPlaying?> = _state
+
+    private val main = Handler(Looper.getMainLooper())
+    private var manager: MediaSessionManager? = null
+    private var controllers: List<MediaController> = emptyList()
+    private var active: MediaController? = null
+    var hasAccess = false
+        private set
+
+    private val callback = object : MediaController.Callback() {
+        override fun onMetadataChanged(metadata: MediaMetadata?) = publish()
+        override fun onPlaybackStateChanged(state: PlaybackState?) = publish()
+        override fun onSessionDestroyed() = refresh()
+    }
+
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
+        setControllers(list ?: emptyList())
+    }
+
+    fun setForPreview(np: NowPlaying?) { _state.value = np }
+
+    fun refresh() {
+        main.post {
+            val mgr = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+            val component = ComponentName(ctx, MediaListenerService::class.java)
+            try {
+                val list = mgr.getActiveSessions(component)
+                if (manager == null) {
+                    mgr.addOnActiveSessionsChangedListener(sessionsListener, component, main)
+                    manager = mgr
+                }
+                hasAccess = true
+                setControllers(list)
+            } catch (e: SecurityException) {
+                hasAccess = false
+                _state.value = null
+            }
+        }
+    }
+
+    private fun setControllers(list: List<MediaController>) {
+        controllers.forEach { runCatching { it.unregisterCallback(callback) } }
+        controllers = list.filter { it.packageName != ctx.packageName }
+        controllers.forEach { it.registerCallback(callback, main) }
+        publish()
+    }
+
+    private fun publish() {
+        val playing = controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+        val c = playing ?: controllers.firstOrNull { it.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) != null }
+        active = c
+        val md = c?.metadata
+        val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+        if (c == null || md == null || title.isNullOrBlank()) {
+            _state.value = null
+            return
+        }
+        _state.value = NowPlaying(
+            pkg = c.packageName,
+            title = title,
+            artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) ?: "",
+            album = md.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "",
+            art = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON),
+            playing = c.playbackState?.state == PlaybackState.STATE_PLAYING,
+        )
+    }
+
+    fun playPause() {
+        val c = active ?: return
+        if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play()
+    }
+
+    fun next() = active?.transportControls?.skipToNext()
+    fun previous() = active?.transportControls?.skipToPrevious()
+}

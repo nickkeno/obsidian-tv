@@ -1,0 +1,163 @@
+package tv.obsidian.home
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.Typeface
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import tv.obsidian.home.data.AppInfo
+import tv.obsidian.home.data.CinemaState
+import tv.obsidian.home.data.DayForecast
+import tv.obsidian.home.data.HomeLayout
+import tv.obsidian.home.data.Library
+import tv.obsidian.home.data.LibraryItem
+import tv.obsidian.home.data.NowPlaying
+import tv.obsidian.home.data.Place
+import tv.obsidian.home.data.SportsRepo
+import tv.obsidian.home.data.SportsState
+import tv.obsidian.home.data.Title
+import tv.obsidian.home.data.Weather
+import tv.obsidian.home.ui.Backdrop
+import tv.obsidian.home.ui.CleanScreen
+import tv.obsidian.home.ui.HomeShell
+import tv.obsidian.home.ui.ObsidianTheme
+import tv.obsidian.home.ui.Tab
+import tv.obsidian.home.ui.UiModel
+import android.content.ComponentName
+
+class PreviewApp : ObsidianApp() {
+    override fun startBackground() {}
+}
+
+/** Renders the TV screens at 1920x1080 with sample data, so the layout can be checked without a TV. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w960dp-h540dp-xhdpi", application = PreviewApp::class)
+class ScreensTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val out = System.getProperty("user.dir") + "/../screenshots"
+
+    private fun banner(name: String, c1: Int, c2: Int): Bitmap {
+        val b = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(b)
+        cv.drawRect(0f, 0f, 320f, 180f, Paint().apply { shader = LinearGradient(0f, 0f, 320f, 180f, c1, c2, Shader.TileMode.CLAMP) })
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textSize = 40f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+        cv.drawText(name, 160f, 104f, p)
+        return b
+    }
+
+    @Before
+    fun seed() {
+        val apps = listOf(
+            Triple("com.netflix.ninja", "Netflix", 0xFFE50914 to 0xFF5A0005),
+            Triple("com.amazon.avod", "Prime Video", 0xFF1A98FF to 0xFF0B2A4A),
+            Triple("com.amazon.firetv.youtube", "YouTube", 0xFFFF0033 to 0xFF3A0010),
+            Triple("com.hulu.plus", "Hulu", 0xFF1CE783 to 0xFF0B3D25),
+            Triple("com.disney.disneyplus", "Disney+", 0xFF113CCF to 0xFF061642),
+            Triple("com.wbd.stream", "Max", 0xFF002BE7 to 0xFF000A3A),
+            Triple("com.apple.android.music", "Apple Music", 0xFFFA2D48 to 0xFF5B0A1A),
+            Triple("com.peacocktv.peacockandroid", "Peacock", 0xFF333333 to 0xFF000000),
+            Triple("com.espn.gtv", "ESPN", 0xFFCC0000 to 0xFF330000),
+            Triple("com.plexapp.android", "Plex", 0xFFE5A00D to 0xFF2B1E02),
+        )
+        App.apps.setForPreview(
+            apps.map { (pkg, label, _) -> AppInfo(pkg, label, ComponentName(pkg, "$pkg.Main"), true, pkg == "com.apple.android.music", false) },
+            apps.associate { (pkg, label, c) -> pkg to banner(label, c.first.toInt(), c.second.toInt()) },
+        )
+        App.config.update {
+            it.copy(
+                favorites = apps.map { a -> a.first }.take(8),
+                favoritesSeeded = true,
+                place = Place("Chicago, IL", 41.88, -87.63),
+                sports = it.sports.copy(favoriteTeams = listOf("nfl:CHI", "nba:CHI")),
+                cinema = it.cinema.copy(tmdbKey = "preview", services = listOf("Netflix", "Hulu", "Max")),
+            )
+        }
+        App.weather.setForPreview(
+            Weather("Chicago, IL", 31, 3, true, 12, 34, 25, "°F",
+                listOf(DayForecast("Today", 3, 34, 25), DayForecast("Sat", 71, 30, 22), DayForecast("Sun", 73, 28, 19), DayForecast("Mon", 2, 33, 21), DayForecast("Tue", 0, 39, 27)))
+        )
+        val res = { n: String -> javaClass.classLoader!!.getResource(n)!!.readText() }
+        val nfl = SportsRepo.parseScoreboard("nfl", res("nfl.json"))
+        val nba = SportsRepo.parseScoreboard("nba", res("nba.json")).mapIndexed { i, g ->
+            if (i == 0) g.copy(state = "in", detail = "3rd 4:12", home = g.home.copy(score = "78"), away = g.away.copy(score = "81")) else g
+        }
+        App.sports.setForPreview(SportsState(mapOf("nfl" to nfl, "nba" to nba), System.currentTimeMillis()))
+        App.nowPlaying.setForPreview(NowPlaying("com.apple.android.music", "Nights", "Frank Ocean", "Blonde", banner("♪", 0xFFFF8A3D.toInt(), 0xFF7A1FA2.toInt()), true))
+        val titles = listOf("Severance" to "tv", "The Bear" to "tv", "Dune: Part Two" to "movie", "Shōgun" to "tv", "Fallout" to "tv", "Oppenheimer" to "movie", "Arcane" to "tv", "Andor" to "tv")
+        App.cinema.setForPreview(CinemaState(
+            recs = titles.mapIndexed { i, (t, ty) -> Title(i + 1, ty, t, "202${i % 5}", overview = "A sample overview for $t.", rating = 8.0 + i * 0.1, because = "Stranger Things", services = listOf(listOf("Netflix", "Hulu", "Max")[i % 3])) },
+        ))
+        App.library.replace(Library(listOf(
+            LibraryItem("tmdb:tv:1", "Stranger Things", "tv", 1, source = "netflix", count = 34),
+            LibraryItem("tmdb:tv:2", "Wednesday", "tv", 2, source = "netflix", count = 8),
+            LibraryItem("tmdb:movie:3", "Glass Onion", "movie", 3, source = "netflix"),
+        )))
+    }
+
+    private fun shot(name: String, content: @Composable () -> Unit) {
+        compose.setContent { ObsidianTheme { Box(Modifier.fillMaxSize()) { content() } } }
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("$out/$name.png")
+    }
+
+    @Composable
+    private fun homeAt(tab: Tab, focus: String? = "com.netflix.ninja") {
+        val scope = rememberCoroutineScope()
+        val ui = androidx.compose.runtime.remember { UiModel(scope).apply { clean = false; this.tab = tab; focus?.let { focusApp(it) } } }
+        Backdrop(tint = ui.tint, extraDim = 0.18f)
+        HomeShell(ui)
+    }
+
+    @Test
+    fun clean() = shot("1_clean") {
+        Backdrop(tint = null)
+        CleanScreen()
+    }
+
+    @Test
+    fun homeDock() = shot("2_home_dock") { homeAt(Tab.HOME) }
+
+    @Test
+    fun homeGrid() {
+        App.config.update { it.copy(layout = HomeLayout.GRID) }
+        shot("3_home_grid") { homeAt(Tab.HOME) }
+    }
+
+    @Test
+    fun homeSidebar() {
+        App.config.update { it.copy(layout = HomeLayout.SIDEBAR) }
+        shot("4_home_sidebar") { homeAt(Tab.HOME) }
+    }
+
+    @Test
+    fun cinema() = shot("5_cinema") { homeAt(Tab.CINEMA, null) }
+
+    @Test
+    fun sports() = shot("6_sports") { homeAt(Tab.SPORTS, null) }
+
+    @Test
+    fun music() = shot("7_music") { homeAt(Tab.MUSIC, "com.apple.android.music") }
+
+    @Test
+    fun settings() = shot("8_settings") { homeAt(Tab.SETTINGS, null) }
+}

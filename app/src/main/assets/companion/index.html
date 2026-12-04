@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07070b">
+<title>Obsidian TV</title>
+<style>
+  :root { --ink:#07070b; --card:#13131c; --card2:#1b1b27; --edge:#2a2a3a; --text:#f3f2f8; --dim:#a9a7b8; --accent:#9b8cff; --accent2:#5ee6d0; --bad:#ff5d6c; --good:#5be38c; }
+  * { box-sizing: border-box; }
+  body { margin:0; background: radial-gradient(1200px 600px at 90% -10%, #2a1f5a 0%, transparent 60%), var(--ink); color:var(--text); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; min-height:100vh; padding-bottom: 60px; }
+  header { position: sticky; top:0; z-index:5; background: rgba(7,7,11,.86); backdrop-filter: blur(14px); border-bottom:1px solid var(--edge); }
+  header h1 { margin:0; padding:14px 16px 4px; font-size:20px; font-weight:600; letter-spacing:.3px; }
+  header h1 span { color: var(--dim); font-weight:400; font-size:13px; margin-left:6px; }
+  nav { display:flex; gap:6px; overflow-x:auto; padding:8px 12px 12px; scrollbar-width:none; }
+  nav button { flex:0 0 auto; }
+  main { padding: 14px; max-width: 760px; margin: 0 auto; }
+  section { display:none; }
+  section.on { display:block; }
+  .card { background: var(--card); border:1px solid var(--edge); border-radius:16px; padding:14px; margin-bottom:14px; }
+  .card h2 { font-size:16px; margin:0 0 4px; }
+  .muted { color: var(--dim); font-size: 13px; }
+  button, .btn { background: var(--card2); color: var(--text); border:1px solid var(--edge); border-radius: 999px; padding: 8px 14px; font: inherit; font-size:14px; cursor:pointer; }
+  button.primary { background: var(--accent); color:#0b0b12; border-color: transparent; font-weight:600; }
+  button.on { background: rgba(155,140,255,.25); border-color: var(--accent); }
+  button.small { padding: 5px 10px; font-size: 13px; }
+  button.danger { color: var(--bad); }
+  input[type=text], input[type=password], input[type=search], select { width:100%; background: var(--card2); color: var(--text); border:1px solid var(--edge); border-radius: 12px; padding: 10px 12px; font: inherit; }
+  input[type=range] { width:100%; }
+  label.row, .row { display:flex; align-items:center; gap:10px; padding: 9px 0; border-bottom: 1px solid #1f1f2c; }
+  .row:last-child { border-bottom: 0; }
+  .grow { flex:1; min-width:0; }
+  .name { white-space: nowrap; overflow:hidden; text-overflow: ellipsis; }
+  img.icon { width: 64px; height: 36px; object-fit: contain; border-radius: 6px; background:#000; flex: 0 0 auto; }
+  img.logo { width: 26px; height: 26px; object-fit: contain; }
+  img.poster { width: 46px; height: 69px; object-fit: cover; border-radius: 6px; background:#222; flex: 0 0 auto; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .thumbs { display:grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap:10px; margin-top:10px; }
+  .thumbs div { position:relative; }
+  .thumbs img { width:100%; aspect-ratio: 16/9; object-fit: cover; border-radius:10px; display:block; }
+  .thumbs button { position:absolute; top:6px; right:6px; }
+  .status { display:grid; grid-template-columns: 1fr auto; gap:6px 12px; font-size:14px; }
+  .ok { color: var(--good); } .no { color: var(--bad); }
+  #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #24243a; border:1px solid var(--edge); padding: 10px 16px; border-radius: 999px; opacity:0; transition: opacity .25s; pointer-events:none; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+  pre { white-space: pre-wrap; font-size: 12px; color: var(--dim); max-height: 360px; overflow:auto; }
+  .folder { border:1px dashed var(--edge); border-radius: 12px; padding: 6px 10px; margin: 6px 0; }
+  a { color: var(--accent2); }
+  ol { padding-left: 20px; } li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Obsidian <span id="ver"></span></h1>
+  <nav id="nav"></nav>
+</header>
+<main>
+  <div id="err" class="card" style="display:none"></div>
+
+  <section id="home">
+    <div class="card">
+      <h2>Home dock</h2>
+      <div class="muted">The row of apps on your Home page, in order. Folders show up as one tile.</div>
+      <div id="dock"></div>
+    </div>
+    <div class="card">
+      <h2>All apps</h2>
+      <input type="search" id="appFilter" placeholder="Filter apps">
+      <div id="allApps"></div>
+    </div>
+  </section>
+
+  <section id="look">
+    <div class="card">
+      <h2>Layout</h2>
+      <div class="chips" id="layoutChips"></div>
+      <div class="row"><span class="grow">Tile size</span><span id="scaleVal" class="muted"></span></div>
+      <input type="range" id="scale" min="0.8" max="1.3" step="0.05">
+      <div class="row"><span class="grow">Tile shape</span></div>
+      <div class="chips" id="shapeChips"></div>
+      <div class="row"><span class="grow">Home name</span></div>
+      <input type="text" id="homeName" maxlength="24">
+      <label class="row"><span class="grow">24-hour clock</span><input type="checkbox" id="use24h"></label>
+      <label class="row"><span class="grow">Temperature in °F</span><input type="checkbox" id="fahrenheit"></label>
+    </div>
+    <div class="card">
+      <h2>Wallpapers</h2>
+      <div class="muted">Upload photos from your phone. They rotate on the TV.</div>
+      <div class="chips"><label class="btn">Upload photos<input type="file" id="wpUpload" accept="image/*" multiple hidden></label><button id="wpNext">Show next on TV</button></div>
+      <div class="row"><span class="grow">Change every</span>
+        <select id="rotate" style="width:auto"><option value="0">Never</option><option value="1">1 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="30">30 min</option><option value="60">1 hour</option></select></div>
+      <div class="row"><span class="grow">Darken</span><span id="dimVal" class="muted"></span></div>
+      <input type="range" id="dim" min="0" max="0.8" step="0.05">
+      <div class="thumbs" id="thumbs"></div>
+    </div>
+    <div class="card">
+      <h2>Clean mode</h2>
+      <div class="muted">The clock + scores screen. Any button on the remote opens Home.</div>
+      <label class="row"><span class="grow">Clean mode on</span><input type="checkbox" data-clean="enabled"></label>
+      <label class="row"><span class="grow">Start in clean mode</span><input type="checkbox" data-clean="startInClean"></label>
+      <label class="row"><span class="grow">Show weather</span><input type="checkbox" data-clean="showWeather"></label>
+      <label class="row"><span class="grow">Show live scores</span><input type="checkbox" data-clean="showScores"></label>
+      <label class="row"><span class="grow">Show Now Playing</span><input type="checkbox" data-clean="showNowPlaying"></label>
+      <label class="row"><span class="grow">Keep screen awake on clean mode</span><input type="checkbox" data-clean="keepAwake"></label>
+      <div class="row"><span class="grow">Back to clean mode after</span>
+        <select id="idle" style="width:auto"><option value="15">15 sec</option><option value="30">30 sec</option><option value="45">45 sec</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="0">Never</option></select></div>
+    </div>
+    <div class="card">
+      <h2>Weather location</h2>
+      <div class="muted" id="placeNow"></div>
+      <div class="chips" style="flex-wrap:nowrap"><input type="search" id="placeQ" placeholder="City or ZIP code"><button id="placeGo">Search</button></div>
+      <div id="placeResults"></div>
+    </div>
+  </section>
+
+  <section id="sports">
+    <div class="card">
+      <h2>Leagues</h2>
+      <div class="muted">Which leagues get scores on the TV.</div>
+      <div class="chips" id="leagueChips"></div>
+    </div>
+    <div class="card">
+      <h2>Your teams</h2>
+      <div class="muted">Your teams always show on clean mode on game day.</div>
+      <div class="chips" id="favTeams"></div>
+      <div class="row"><select id="teamLeague"></select></div>
+      <input type="search" id="teamFilter" placeholder="Filter teams">
+      <div id="teamList"></div>
+    </div>
+  </section>
+
+  <section id="cinema">
+    <div class="card">
+      <h2>TMDB key (for recommendations)</h2>
+      <ol class="muted">
+        <li>Make a free account at <a href="https://www.themoviedb.org/signup" target="_blank">themoviedb.org</a>.</li>
+        <li>Go to <a href="https://www.themoviedb.org/settings/api" target="_blank">Settings ▸ API</a>, request a key (pick "Personal").</li>
+        <li>Paste the "API Key" or the "API Read Access Token" here.</li>
+      </ol>
+      <div class="chips" style="flex-wrap:nowrap"><input type="password" id="tmdbKey" placeholder="TMDB key"><button class="primary" id="tmdbSave">Save</button></div>
+      <div class="muted" id="cinemaStatus" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <h2>Your services</h2>
+      <div class="muted">Recommendations favor what you actually pay for.</div>
+      <div class="chips" id="services"></div>
+    </div>
+    <div class="card">
+      <h2>Add something you've watched</h2>
+      <div class="chips" style="flex-wrap:nowrap"><input type="search" id="titleQ" placeholder="Search movies and shows"><button id="titleGo">Search</button></div>
+      <div id="titleResults"></div>
+    </div>
+    <div class="card">
+      <h2>Import your Netflix history</h2>
+      <ol class="muted">
+        <li>On your phone, go to <a href="https://www.netflix.com/viewingactivity" target="_blank">netflix.com/viewingactivity</a> (pick your profile).</li>
+        <li>Scroll to the bottom and tap <b>Download all</b>. You get a file called NetflixViewingHistory.csv.</li>
+        <li>Upload it here.</li>
+      </ol>
+      <label class="btn">Upload NetflixViewingHistory.csv<input type="file" id="netflixFile" accept=".csv,text/csv" hidden></label>
+      <div class="muted" style="margin-top:10px">Prime Video, Hulu, Max and Disney+ don't let you export history, so add those titles with search above.</div>
+    </div>
+    <div class="card">
+      <h2>Library <span class="muted" id="libCount"></span></h2>
+      <div class="chips"><button id="recsGo">Refresh recommendations</button><button id="libClear" class="danger">Clear library</button></div>
+      <div id="library"></div>
+    </div>
+  </section>
+
+  <section id="system">
+    <div class="card">
+      <h2>Setup</h2>
+      <div class="status" id="status"></div>
+      <div class="chips"><button class="primary" id="setupGo">Set up everything</button></div>
+      <div class="muted" style="margin-top:8px">The TV may ask "Allow USB debugging?". Pick <b>Always allow</b> with the remote.</div>
+      <pre id="setupOut"></pre>
+    </div>
+    <div class="card">
+      <h2>Remove Amazon bloat</h2>
+      <div class="muted">Turns things off, never deletes. Tap again to turn back on.</div>
+      <div id="bloat"></div>
+    </div>
+    <div class="card">
+      <h2>Backup &amp; restore</h2>
+      <div class="chips">
+        <a class="btn" id="backupLink" download="obsidian-backup.json">Download backup</a>
+        <label class="btn">Restore from file<input type="file" id="restoreFile" accept=".json,application/json" hidden></label>
+        <button id="rpCreate">Save restore point on TV</button>
+      </div>
+      <div id="rps"></div>
+    </div>
+    <div class="card">
+      <h2>Log</h2>
+      <div class="muted">Helpful if the Home button acts weird after a Fire TV update.</div>
+      <div class="chips"><button id="logGo">Load log</button></div>
+      <pre id="log"></pre>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const T = new URLSearchParams(location.search).get('t') || '';
+let S = null, cfg = null, teamCache = {};
+const SERVICES = ['Netflix','Amazon Prime Video','Hulu','Disney Plus','Max','Apple TV Plus','Peacock','Paramount Plus','YouTube','Tubi','Pluto TV','Crunchyroll','Starz','AMC Plus','ESPN Plus','Fubo','Sling TV','MGM Plus'];
+const TABS = [['home','Apps'],['look','Look'],['sports','Sports'],['cinema','Cinema'],['system','TV setup']];
+
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'on') for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+    else if (k === 'class') el.className = v;
+    else if (v !== undefined && v !== null && v !== false) el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return el;
+}
+const $ = id => document.getElementById(id);
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2400); }
+function api(path, opts = {}) {
+  const sep = path.includes('?') ? '&' : '?';
+  return fetch(path + sep + 't=' + encodeURIComponent(T), opts).then(async r => {
+    const txt = await r.text();
+    let body; try { body = JSON.parse(txt); } catch { body = txt; }
+    if (!r.ok) throw new Error((body && body.error) || r.statusText);
+    return body;
+  });
+}
+const post = (path, body, type) => api(path, { method: 'POST', body: body === undefined ? '' : body, headers: type ? { 'Content-Type': type } : {} });
+const icon = pkg => '/api/icon?pkg=' + encodeURIComponent(pkg) + '&t=' + encodeURIComponent(T);
+const label = pkg => (cfg.renamed && cfg.renamed[pkg]) || (S.apps.find(a => a.pkg === pkg) || {}).label || pkg;
+
+let saveTimer = null;
+function save(now) {
+  clearTimeout(saveTimer);
+  const go = () => post('/api/config', JSON.stringify(cfg), 'application/json').then(() => toast('Saved to TV')).catch(e => toast('Save failed: ' + e.message));
+  if (now) go(); else saveTimer = setTimeout(go, 400);
+}
+
+async function load() {
+  try {
+    S = await api('/api/state');
+    cfg = S.config;
+    $('err').style.display = 'none';
+    $('ver').textContent = 'v' + S.version;
+    renderAll();
+  } catch (e) {
+    $('err').style.display = 'block';
+    $('err').textContent = 'Can\'t reach the TV: ' + e.message + '. Make sure your phone is on the same Wi-Fi and rescan the QR code in Obsidian ▸ Settings.';
+  }
+}
+
+function renderAll() { renderDock(); renderApps(); renderLook(); renderSports(); renderCinema(); renderSystem(); }
+
+// ---------------------------------------------------------------- apps
+function move(list, i, d) { const j = i + d; if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j], list[i]]; }
+function renderDock() {
+  const box = $('dock'); box.replaceChildren();
+  if (!cfg.favorites.length) box.append(h('div', { class: 'muted' }, 'Nothing in the dock yet. Add apps below with ☆.'));
+  cfg.favorites.forEach((key, i) => {
+    const btns = [
+      h('button', { class: 'small', on: { click: () => { move(cfg.favorites, i, -1); renderDock(); save(); } } }, '↑'),
+      h('button', { class: 'small', on: { click: () => { move(cfg.favorites, i, 1); renderDock(); save(); } } }, '↓'),
+    ];
+    if (key.startsWith('folder:')) {
+      const f = cfg.folders.find(f => 'folder:' + f.id === key);
+      if (!f) return;
+      box.append(h('div', { class: 'folder' },
+        h('div', { class: 'row' }, h('span', { class: 'grow name' }, '📁 ' + f.name), ...btns,
+          h('button', { class: 'small', on: { click: () => { const n = prompt('Folder name', f.name); if (n) { f.name = n.trim(); renderDock(); save(); } } } }, '✎')),
+        ...f.apps.map(p => h('div', { class: 'row' }, h('img', { class: 'icon', src: icon(p), loading: 'lazy', on: { error: e => e.target.style.visibility = 'hidden' } }), h('span', { class: 'grow name' }, label(p)),
+          h('button', { class: 'small', on: { click: () => { f.apps = f.apps.filter(x => x !== p); if (!cfg.favorites.includes(p)) cfg.favorites.push(p); cleanupFolders(); renderAll(); save(); } } }, 'Take out')))));
+    } else {
+      box.append(h('div', { class: 'row' }, h('img', { class: 'icon', src: icon(key), loading: 'lazy', on: { error: e => e.target.style.visibility = 'hidden' } }), h('span', { class: 'grow name' }, label(key)), ...btns,
+        h('button', { class: 'small', on: { click: () => { cfg.favorites.splice(i, 1); renderAll(); save(); } } }, '✕')));
+    }
+  });
+}
+function cleanupFolders() {
+  const empty = cfg.folders.filter(f => !f.apps.length).map(f => 'folder:' + f.id);
+  cfg.folders = cfg.folders.filter(f => f.apps.length);
+  cfg.favorites = cfg.favorites.filter(k => !empty.includes(k));
+}
+function toFolder(pkg, value) {
+  cfg.folders.forEach(f => f.apps = f.apps.filter(x => x !== pkg));
+  if (value === '__new') {
+    const name = prompt('New folder name', 'Folder ' + (cfg.folders.length + 1));
+    if (!name) { renderAll(); return; }
+    const id = Date.now().toString(36);
+    cfg.folders.push({ id, name: name.trim(), apps: [pkg] });
+    const at = cfg.favorites.indexOf(pkg);
+    if (at >= 0) cfg.favorites[at] = 'folder:' + id; else cfg.favorites.push('folder:' + id);
+  } else if (value) {
+    cfg.folders.find(f => f.id === value).apps.push(pkg);
+    cfg.favorites = cfg.favorites.filter(k => k !== pkg);
+  }
+  cleanupFolders(); renderAll(); save();
+}
+function renderApps() {
+  const box = $('allApps'); box.replaceChildren();
+  const q = $('appFilter').value.toLowerCase();
+  S.apps.filter(a => !q || label(a.pkg).toLowerCase().includes(q) || a.pkg.includes(q)).forEach(a => {
+    const p = a.pkg, inDock = cfg.favorites.includes(p), hidden = cfg.hidden.includes(p);
+    const folder = cfg.folders.find(f => f.apps.includes(p));
+    const sel = h('select', { style: 'width:auto', on: { change: e => toFolder(p, e.target.value) } },
+      h('option', { value: '' }, folder ? '📁 ' + folder.name : '📁 Folder…'),
+      ...cfg.folders.filter(f => f !== folder).map(f => h('option', { value: f.id }, f.name)),
+      h('option', { value: '__new' }, '+ New folder'));
+    box.append(h('div', { class: 'row', style: hidden ? 'opacity:.45' : '' },
+      h('img', { class: 'icon', src: icon(p), loading: 'lazy', on: { error: e => e.target.style.visibility = 'hidden' } }),
+      h('div', { class: 'grow' }, h('div', { class: 'name', title: p }, label(p)), h('div', { class: 'chips', style: 'margin-top:6px' },
+      h('button', { class: 'small' + (inDock ? ' on' : ''), title: 'Home dock', on: { click: () => { if (inDock) cfg.favorites = cfg.favorites.filter(x => x !== p); else { cfg.favorites.push(p); cfg.hidden = cfg.hidden.filter(x => x !== p); } renderAll(); save(); } } }, inDock ? '★' : '☆'),
+      h('button', { class: 'small', title: 'Rename', on: { click: () => { const n = prompt('Name on the TV (empty = original)', label(p)); if (n === null) return; if (n.trim() && n.trim() !== a.label) cfg.renamed[p] = n.trim(); else delete cfg.renamed[p]; renderAll(); save(); } } }, '✎'),
+      h('button', { class: 'small' + (hidden ? ' on' : ''), title: 'Hide', on: { click: () => { if (hidden) cfg.hidden = cfg.hidden.filter(x => x !== p); else { cfg.hidden.push(p); cfg.favorites = cfg.favorites.filter(x => x !== p); } renderAll(); save(); } } }, hidden ? 'Unhide' : 'Hide'),
+      sel))));
+  });
+}
+$('appFilter').addEventListener('input', renderApps);
+
+// ---------------------------------------------------------------- look
+function chips(boxId, options, current, onPick) {
+  const box = $(boxId); box.replaceChildren();
+  options.forEach(([v, t]) => box.append(h('button', { class: v === current ? 'on' : '', on: { click: () => onPick(v) } }, t)));
+}
+function renderLook() {
+  chips('layoutChips', [['DOCK', 'Dock'], ['GRID', 'Grid'], ['SIDEBAR', 'Sidebar']], cfg.layout, v => { cfg.layout = v; renderLook(); save(); });
+  chips('shapeChips', [['ROUNDED', 'Rounded'], ['SQUARE', 'Square'], ['PILL', 'Pill']], cfg.tileShape, v => { cfg.tileShape = v; renderLook(); save(); });
+  $('scale').value = cfg.tileScale; $('scaleVal').textContent = Math.round(cfg.tileScale * 100) + '%';
+  $('homeName').value = cfg.homeName;
+  $('use24h').checked = cfg.use24h; $('fahrenheit').checked = cfg.fahrenheit;
+  $('rotate').value = String(cfg.wallpaper.rotateMinutes);
+  $('dim').value = cfg.wallpaper.dim; $('dimVal').textContent = Math.round(cfg.wallpaper.dim * 100) + '%';
+  $('idle').value = String(cfg.clean.idleSeconds);
+  document.querySelectorAll('[data-clean]').forEach(el => el.checked = !!cfg.clean[el.dataset.clean]);
+  $('placeNow').textContent = cfg.place ? 'Now: ' + cfg.place.name : 'Not set yet';
+  const th = $('thumbs'); th.replaceChildren();
+  S.wallpapers.forEach(n => th.append(h('div', {},
+    h('img', { src: '/api/wallpaper/file?name=' + encodeURIComponent(n) + '&t=' + encodeURIComponent(T), loading: 'lazy' }),
+    h('button', { class: 'small danger', on: { click: () => post('/api/wallpaper/delete?name=' + encodeURIComponent(n)).then(load) } }, '✕'))));
+}
+$('scale').addEventListener('input', e => { cfg.tileScale = parseFloat(e.target.value); $('scaleVal').textContent = Math.round(cfg.tileScale * 100) + '%'; save(); });
+$('homeName').addEventListener('input', e => { cfg.homeName = e.target.value || 'Obsidian'; save(); });
+$('use24h').addEventListener('change', e => { cfg.use24h = e.target.checked; save(); });
+$('fahrenheit').addEventListener('change', e => { cfg.fahrenheit = e.target.checked; save(); });
+$('rotate').addEventListener('change', e => { cfg.wallpaper.rotateMinutes = parseInt(e.target.value); save(); });
+$('dim').addEventListener('input', e => { cfg.wallpaper.dim = parseFloat(e.target.value); $('dimVal').textContent = Math.round(cfg.wallpaper.dim * 100) + '%'; save(); });
+$('idle').addEventListener('change', e => { cfg.clean.idleSeconds = parseInt(e.target.value); save(); });
+document.querySelectorAll('[data-clean]').forEach(el => el.addEventListener('change', () => { cfg.clean[el.dataset.clean] = el.checked; save(); }));
+$('wpNext').addEventListener('click', () => post('/api/wallpaper/next').then(() => toast('Next wallpaper')));
+$('wpUpload').addEventListener('change', async e => {
+  for (const f of e.target.files) {
+    toast('Uploading ' + f.name + '…');
+    try { await post('/api/wallpaper', await shrink(f), 'application/octet-stream'); } catch (err) { toast('Upload failed: ' + err.message); }
+  }
+  e.target.value = ''; toast('Wallpapers added'); load();
+});
+// Phone photos are huge; shrink to TV size before sending.
+function shrink(file) {
+  return new Promise((res) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 1920 / img.width);
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(b => res(b || file), 'image/jpeg', 0.9);
+    };
+    img.onerror = () => res(file);
+    img.src = URL.createObjectURL(file);
+  });
+}
+$('placeGo').addEventListener('click', async () => {
+  const box = $('placeResults'); box.replaceChildren(h('div', { class: 'muted' }, 'Searching…'));
+  try {
+    const list = await api('/api/geo?q=' + encodeURIComponent($('placeQ').value));
+    box.replaceChildren(...(list.length ? list : []).map(p => h('div', { class: 'row' }, h('span', { class: 'grow' }, p.name),
+      h('button', { class: 'small primary', on: { click: () => { cfg.place = p; renderLook(); box.replaceChildren(); save(true); } } }, 'Use'))));
+    if (!list.length) box.replaceChildren(h('div', { class: 'muted' }, 'Nothing found. Try "Chicago" or a ZIP code.'));
+  } catch (e) { box.replaceChildren(h('div', { class: 'muted' }, e.message)); }
+});
+
+// ---------------------------------------------------------------- sports
+function renderSports() {
+  chips('leagueChips', S.leagues.map(l => [l.key, l.label]), null, () => {});
+  $('leagueChips').querySelectorAll('button').forEach((b, i) => {
+    const key = S.leagues[i].key;
+    b.className = cfg.sports.leagues.includes(key) ? 'on' : '';
+    b.onclick = () => { cfg.sports.leagues = cfg.sports.leagues.includes(key) ? cfg.sports.leagues.filter(k => k !== key) : [...cfg.sports.leagues, key]; renderSports(); save(); };
+  });
+  const fav = $('favTeams'); fav.replaceChildren();
+  if (!cfg.sports.favoriteTeams.length) fav.append(h('span', { class: 'muted' }, 'None yet. Pick below.'));
+  cfg.sports.favoriteTeams.forEach(t => fav.append(h('button', { class: 'on', on: { click: () => { cfg.sports.favoriteTeams = cfg.sports.favoriteTeams.filter(x => x !== t); renderSports(); save(); } } }, t.replace(':', ' ').toUpperCase() + ' ✕')));
+  const sel = $('teamLeague');
+  if (!sel.options.length) {
+    S.leagues.forEach(l => sel.append(h('option', { value: l.key }, l.label)));
+    sel.addEventListener('change', loadTeams);
+    loadTeams();
+  } else renderTeams();
+}
+async function loadTeams() {
+  const lg = $('teamLeague').value;
+  if (!teamCache[lg]) {
+    $('teamList').replaceChildren(h('div', { class: 'muted' }, 'Loading teams…'));
+    try { teamCache[lg] = await api('/api/teams?league=' + lg); } catch (e) { $('teamList').replaceChildren(h('div', { class: 'muted' }, e.message)); return; }
+  }
+  renderTeams();
+}
+function renderTeams() {
+  const lg = $('teamLeague').value, q = $('teamFilter').value.toLowerCase();
+  const list = (teamCache[lg] || []).filter(t => !q || t.name.toLowerCase().includes(q) || t.abbr.toLowerCase().includes(q));
+  $('teamList').replaceChildren(...list.slice(0, 150).map(t => {
+    const key = lg + ':' + t.abbr, on = cfg.sports.favoriteTeams.includes(key);
+    return h('label', { class: 'row' }, t.logo ? h('img', { class: 'logo', src: t.logo, loading: 'lazy' }) : null, h('span', { class: 'grow' }, t.name),
+      h('input', { type: 'checkbox', checked: on, on: { change: e => {
+        cfg.sports.favoriteTeams = e.target.checked ? [...cfg.sports.favoriteTeams, key] : cfg.sports.favoriteTeams.filter(x => x !== key);
+        if (e.target.checked && !cfg.sports.leagues.includes(lg)) cfg.sports.leagues.push(lg);
+        renderSports(); save();
+      } } }));
+  }));
+}
+$('teamFilter').addEventListener('input', renderTeams);
+
+// ---------------------------------------------------------------- cinema
+async function renderCinema() {
+  $('tmdbKey').value = cfg.cinema.tmdbKey;
+  $('cinemaStatus').textContent = cfg.cinema.tmdbKey ? (S.cinemaMessage || (S.recs + ' recommendations on the TV')) : 'No key yet. Library still works.';
+  const box = $('services'); box.replaceChildren();
+  SERVICES.forEach(s => box.append(h('button', { class: cfg.cinema.services.includes(s) ? 'on' : '', on: { click: () => {
+    cfg.cinema.services = cfg.cinema.services.includes(s) ? cfg.cinema.services.filter(x => x !== s) : [...cfg.cinema.services, s];
+    renderCinema(); save();
+  } } }, s)));
+  try {
+    const lib = await api('/api/library');
+    $('libCount').textContent = '(' + lib.items.length + ')';
+    $('library').replaceChildren(...lib.items.slice(0, 300).map(it => h('div', { class: 'row' },
+      it.poster ? h('img', { class: 'poster', src: 'https://image.tmdb.org/t/p/w92' + it.poster, loading: 'lazy' }) : h('div', { class: 'poster' }),
+      h('div', { class: 'grow' }, h('div', { class: 'name' }, it.title), h('div', { class: 'muted' }, [it.year, it.type === 'tv' ? 'Series' : it.type === 'movie' ? 'Movie' : '', it.source === 'netflix' ? 'from Netflix' : '', it.count > 1 ? it.count + '×' : ''].filter(Boolean).join(' · '))),
+      h('button', { class: 'small danger', on: { click: () => post('/api/library/remove?key=' + encodeURIComponent(it.key)).then(renderCinema) } }, '✕'))));
+  } catch (e) { $('library').replaceChildren(h('div', { class: 'muted' }, e.message)); }
+}
+$('tmdbSave').addEventListener('click', () => { cfg.cinema.tmdbKey = $('tmdbKey').value.trim(); save(true); toast('Key saved. Building recommendations…'); setTimeout(load, 6000); });
+$('titleGo').addEventListener('click', async () => {
+  const box = $('titleResults'); box.replaceChildren(h('div', { class: 'muted' }, 'Searching…'));
+  try {
+    const list = await api('/api/tmdb/search?q=' + encodeURIComponent($('titleQ').value));
+    box.replaceChildren(...list.map(t => h('div', { class: 'row' },
+      t.poster ? h('img', { class: 'poster', src: 'https://image.tmdb.org/t/p/w92' + t.poster }) : h('div', { class: 'poster' }),
+      h('div', { class: 'grow' }, h('div', { class: 'name' }, t.title), h('div', { class: 'muted' }, [t.year, t.type === 'tv' ? 'Series' : 'Movie'].filter(Boolean).join(' · '))),
+      h('button', { class: 'small primary', on: { click: e => post('/api/library/add', JSON.stringify(t), 'application/json').then(() => { e.target.textContent = 'Added ✓'; renderCinema(); }) } }, '+ Watched'))));
+    if (!list.length) box.replaceChildren(h('div', { class: 'muted' }, 'Nothing found.'));
+  } catch (e) { box.replaceChildren(h('div', { class: 'muted' }, e.message)); }
+});
+$('netflixFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  toast('Importing…');
+  try { const r = await post('/api/netflix', await f.text(), 'text/csv'); toast('Imported ' + r.added + ' shows & movies'); renderCinema(); }
+  catch (err) { toast('Import failed: ' + err.message); }
+  e.target.value = '';
+});
+$('recsGo').addEventListener('click', async () => { toast('Refreshing… this can take a minute'); try { const r = await post('/api/cinema/refresh'); toast(r.message || (r.recs + ' recommendations')); } catch (e) { toast(e.message); } });
+$('libClear').addEventListener('click', () => { if (confirm('Clear the whole library?')) post('/api/library/clear').then(renderCinema); });
+
+// ---------------------------------------------------------------- system
+async function renderSystem() {
+  const st = S.status, rows = [['Home button opens Obsidian', st.homeButton], ['Now Playing', st.nowPlaying], ['Jump back in (usage)', st.usage], ['Screensaver replaced', st.screensaver], ['Settings permission', st.writeSecure]];
+  $('status').replaceChildren(...rows.flatMap(([n, ok]) => [h('span', {}, n), h('span', { class: ok ? 'ok' : 'no' }, ok ? '✓' : '✗')]));
+  $('backupLink').href = '/api/backup?t=' + encodeURIComponent(T);
+  try {
+    const items = await api('/api/debloat');
+    $('bloat').replaceChildren(...items.map(b => h('div', { class: 'row' },
+      h('div', { class: 'grow' }, h('div', {}, b.group + ' · ' + b.title), h('div', { class: 'muted' }, b.why)),
+      h('button', { class: 'small' + (b.off ? ' on' : ''), on: { click: async ev => {
+        ev.target.textContent = '…';
+        try { const r = await post('/api/debloat/toggle?pkg=' + encodeURIComponent(b.pkg)); if (!r.ok) toast(r.error); } catch (e) { toast(e.message); }
+        renderSystem();
+      } } }, b.off ? 'Off ✓' : 'Turn off'))));
+    if (!items.length) $('bloat').replaceChildren(h('div', { class: 'muted' }, 'Nothing from the list is on this TV.'));
+    const rps = await api('/api/restorepoints');
+    $('rps').replaceChildren(...rps.map(p => h('div', { class: 'row' }, h('span', { class: 'grow' }, p.label + ' — ' + new Date(p.created).toLocaleString()),
+      h('button', { class: 'small', on: { click: async () => { if (!confirm('Roll back to "' + p.label + '"?')) return; const r = await post('/api/restorepoints/restore?id=' + p.id); toast(r.report.join(' · ')); load(); } } }, 'Restore'))));
+  } catch (e) { /* ADB not set up yet */ }
+}
+$('setupGo').addEventListener('click', async () => {
+  $('setupOut').textContent = 'Working… accept the prompt on the TV if it shows up.';
+  try { const r = await post('/api/setup'); $('setupOut').textContent = r.report.join('\n'); } catch (e) { $('setupOut').textContent = e.message; }
+  load();
+});
+$('rpCreate').addEventListener('click', () => post('/api/restorepoints/create').then(() => { toast('Restore point saved'); renderSystem(); }));
+$('restoreFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { await post('/api/restore', await f.text(), 'application/json'); toast('Backup restored'); load(); } catch (err) { toast('Restore failed: ' + err.message); }
+  e.target.value = '';
+});
+$('logGo').addEventListener('click', async () => { $('log').textContent = (await api('/api/log')).slice().reverse().join('\n'); });
+
+// ---------------------------------------------------------------- tabs
+TABS.forEach(([id, name], i) => $('nav').append(h('button', { id: 'tab-' + id, class: i === 0 ? 'on' : '', on: { click: () => show(id) } }, name)));
+function show(id) {
+  TABS.forEach(([t]) => { $(t).classList.toggle('on', t === id); $('tab-' + t).classList.toggle('on', t === id); });
+  if (id === 'system' && S) renderSystem();
+  scrollTo(0, 0);
+}
+show('home');
+if (!T) { $('err').style.display = 'block'; $('err').textContent = 'Open this page by scanning the QR code on the TV (Obsidian ▸ Settings).'; }
+else load();
+</script>
+</body>
+</html>
