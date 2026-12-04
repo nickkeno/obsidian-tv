@@ -80,5 +80,14 @@ class AdbManager(private val ctx: Context) {
         }
     }
 
+    /** Installs an APK through ADB (no confirmation screen). Installing Obsidian itself restarts it. */
+    suspend fun install(file: File): String = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val r = connect().install(file, "-r")
+            EventLog.add("adb install ${file.name}: ${r}")
+            r.toString()
+        }
+    }
+
     suspend fun test(): Boolean = runCatching { shell("echo ok") == "ok" }.getOrDefault(false)
 }

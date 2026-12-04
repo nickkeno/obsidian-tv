@@ -106,6 +106,7 @@ class SystemTools(private val ctx: Context) {
         }
         report += "Connected to ADB"
         adb.shell("pm grant $pkg android.permission.WRITE_SECURE_SETTINGS").let { report += if (it.isBlank()) "Settings permission granted" else "Settings permission: $it" }
+        adb.shell("appops set $pkg REQUEST_INSTALL_PACKAGES allow")
         adb.shell("appops set $pkg GET_USAGE_STATS allow").let { report += if (it.isBlank()) "Usage access granted (Jump back in row)" else "Usage access: $it" }
         adb.shell("cmd notification allow_listener $listenerComponent").let { report += if (it.isBlank()) "Now Playing access granted" else "Now Playing: $it" }
         adb.shell("dumpsys deviceidle whitelist +$pkg")

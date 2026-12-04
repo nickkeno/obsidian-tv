@@ -2,6 +2,7 @@ package tv.obsidian.home.web
 
 import android.content.Context
 import fi.iki.elonen.NanoHTTPD
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
@@ -151,6 +152,15 @@ class CompanionServer(private val ctx: Context) : NanoHTTPD(PORT) {
                 val p = q("pkg")
                 val e = runBlocking { if (App.system.isDisabled(p)) App.system.enable(p) else App.system.disable(p) }
                 ok(JSONObject().put("ok", e == null).put("error", e ?: ""))
+            }
+            path == "/api/update/check" && post -> {
+                val u = runBlocking { App.updater.check() }
+                ok(JSONObject().put("available", u.available).put("latest", u.latest ?: "").put("message", u.message ?: ""))
+            }
+            path == "/api/update/install" && post -> {
+                // Runs in the background: installing restarts Obsidian, which ends this request.
+                App.scope.launch { App.updater.install() }
+                ok(JSONObject().put("message", "Updating. The TV will restart Obsidian in a minute."))
             }
             path == "/api/log" -> ok(JSONArray(EventLog.all()))
             else -> err(Response.Status.NOT_FOUND, "Unknown API $path")

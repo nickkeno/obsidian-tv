@@ -129,7 +129,21 @@ fun SettingsTab(ui: UiModel) {
             item { Spacer(Modifier.height(10.dp)); Label("Shortcuts") }
             item { Setting("Inputs & Amazon home", "HDMI inputs, Live TV. Press Home to come back.") { App.system.openAmazonHome() } }
             item { Setting("Fire TV settings", "") { App.system.openFireSettings() } }
-            item { Setting("About", "Obsidian ${BuildConfig.VERSION_NAME}") {} }
+            item {
+                val up by App.updater.state.collectAsState()
+                Setting(
+                    if (up.available) "Update to ${up.latest}" else "Check for updates",
+                    up.message ?: "Obsidian ${BuildConfig.VERSION_NAME}",
+                    highlight = up.available,
+                ) {
+                    if (!up.busy) scope.launch {
+                        if (up.available) {
+                            val r = App.updater.install()
+                            if (r != "Installed") ui.dialog = Dialog.Report("Update", listOf(r))
+                        } else App.updater.check()
+                    }
+                }
+            }
         }
         Spacer(Modifier.width(24.dp))
         PhonePanel()

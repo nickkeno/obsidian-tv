@@ -76,4 +76,14 @@ class ParsersTest {
         assertFalse(CinemaRepo.sameService("Max", "Amazon Music"))
         assertFalse(CinemaRepo.sameService("Apple TV Plus", "Apple Music"))
     }
+
+    @Test
+    fun versions() {
+        val n = tv.obsidian.home.system.Updater.Companion
+        assertTrue(n.isNewer("1.0.1", "1.0.0"))
+        assertTrue(n.isNewer("1.10.0", "1.9.3"))
+        assertTrue(n.isNewer("2", "1.9.9"))
+        assertFalse(n.isNewer("1.0.0", "1.0.0"))
+        assertFalse(n.isNewer("0.9", "1.0.0"))
+    }
 }

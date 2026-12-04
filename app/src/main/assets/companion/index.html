@@ -176,6 +176,11 @@
       <pre id="setupOut"></pre>
     </div>
     <div class="card">
+      <h2>Updates</h2>
+      <div class="muted" id="updMsg">Obsidian checks for new versions twice a day.</div>
+      <div class="chips"><button id="updCheck">Check for updates</button><button id="updGo" class="primary" style="display:none">Install update</button></div>
+    </div>
+    <div class="card">
       <h2>Remove Amazon bloat</h2>
       <div class="muted">Turns things off, never deletes. Tap again to turn back on.</div>
       <div id="bloat"></div>
@@ -490,6 +495,14 @@ $('restoreFile').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   try { await post('/api/restore', await f.text(), 'application/json'); toast('Backup restored'); load(); } catch (err) { toast('Restore failed: ' + err.message); }
   e.target.value = '';
+});
+$('updCheck').addEventListener('click', async () => {
+  $('updMsg').textContent = 'Checking…';
+  try { const r = await post('/api/update/check'); $('updMsg').textContent = r.message; $('updGo').style.display = r.available ? '' : 'none'; $('updGo').textContent = 'Install ' + r.latest; }
+  catch (e) { $('updMsg').textContent = e.message; }
+});
+$('updGo').addEventListener('click', async () => {
+  try { const r = await post('/api/update/install'); $('updMsg').textContent = r.message; $('updGo').style.display = 'none'; } catch (e) { $('updMsg').textContent = e.message; }
 });
 $('logGo').addEventListener('click', async () => { $('log').textContent = (await api('/api/log')).slice().reverse().join('\n'); });
 

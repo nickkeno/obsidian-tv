@@ -17,6 +17,7 @@ import tv.obsidian.home.data.WeatherRepo
 import tv.obsidian.home.system.AdbManager
 import tv.obsidian.home.system.EventLog
 import tv.obsidian.home.system.SystemTools
+import tv.obsidian.home.system.Updater
 import tv.obsidian.home.web.CompanionServer
 import java.io.File
 
@@ -35,6 +36,7 @@ open class ObsidianApp : Application() {
     lateinit var adb: AdbManager
     lateinit var system: SystemTools
     lateinit var server: CompanionServer
+    lateinit var updater: Updater
 
     override fun onCreate() {
         super.onCreate()
@@ -50,6 +52,7 @@ open class ObsidianApp : Application() {
         adb = AdbManager(this)
         system = SystemTools(this)
         server = CompanionServer(this)
+        updater = Updater(this)
 
         EventLog.add("Obsidian started")
         startBackground()
@@ -64,6 +67,7 @@ open class ObsidianApp : Application() {
         wallpapers.start()
         nowPlaying.refresh()
         scope.launch { system.selfHeal() }
+        updater.startAutoCheck()
     }
 }
 
@@ -80,5 +84,6 @@ object App {
     val adb get() = instance.adb
     val system get() = instance.system
     val server get() = instance.server
+    val updater get() = instance.updater
     val scope get() = instance.scope
 }

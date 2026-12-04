@@ -1,0 +1,32 @@
+name: Release APK
+
+# Push a tag like v1.0.1 (matching versionName in app/build.gradle.kts) and this
+# builds the APK and attaches it to a GitHub Release. The TV's Update button picks it up.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+      - name: Build
+        run: ./gradlew --no-daemon :app:assembleRelease -Pobsidian.repo=${{ github.repository }}
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk Obsidian-TV.apk
+          TAG="${GITHUB_REF_NAME}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Obsidian $TAG" --notes "Install: Settings > Check for updates on the TV."
+          gh release upload "$TAG" Obsidian-TV.apk --clobber
