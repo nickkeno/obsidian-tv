@@ -186,6 +186,7 @@ class AppsRepo(private val ctx: Context) {
             "com.amazon.bueller.music",
             "com.amazon.mp3",
             "com.spotify.tv.android",
+            "com.spotify.music",
             "com.pandora.android.gtv",
             "com.google.android.youtube.tvmusic",
             "com.sirius.android.everest",

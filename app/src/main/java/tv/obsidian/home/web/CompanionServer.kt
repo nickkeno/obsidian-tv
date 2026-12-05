@@ -14,6 +14,7 @@ import org.json.JSONObject
 import tv.obsidian.home.App
 import tv.obsidian.home.BuildConfig
 import tv.obsidian.home.data.LEAGUES
+import tv.obsidian.home.data.LeagueKind
 import tv.obsidian.home.data.SportsRepo
 import tv.obsidian.home.data.Title
 import tv.obsidian.home.data.WeatherRepo
@@ -87,7 +88,7 @@ class CompanionServer(private val ctx: Context) : NanoHTTPD(PORT) {
                 else newFixedLengthResponse(Response.Status.OK, "image/jpeg", f.inputStream(), f.length())
             }
             path == "/api/wallpaper" && post -> {
-                val name = runBlocking { App.wallpapers.add(bodyBytes(s)) }
+                val name = runBlocking { App.wallpapers.add(bodyBytes(s), s.parameters["tag"]?.firstOrNull()) }
                 ok(JSONObject().put("name", name))
             }
             path == "/api/wallpaper/delete" && post -> { runBlocking { App.wallpapers.remove(q("name")) }; ok(JSONObject().put("ok", true)) }
@@ -168,7 +169,7 @@ class CompanionServer(private val ctx: Context) : NanoHTTPD(PORT) {
             .put("config", JSONObject(App.config.encode()))
             .put("apps", JSONArray(App.apps.apps.value.map { JSONObject().put("pkg", it.pkg).put("label", it.label).put("audio", it.isAudio) }))
             .put("wallpapers", JSONArray(App.wallpapers.files().map { it.name }))
-            .put("leagues", JSONArray(LEAGUES.map { JSONObject().put("key", it.key).put("label", it.label) }))
+            .put("leagues", JSONArray(LEAGUES.map { JSONObject().put("key", it.key).put("label", it.label).put("teams", it.kind == LeagueKind.TEAMS) }))
             .put("libraryCount", App.library.value.items.size)
             .put("recs", App.cinema.state.value.recs.size)
             .put("cinemaMessage", App.cinema.state.value.message ?: "")

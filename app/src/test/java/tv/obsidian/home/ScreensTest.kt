@@ -27,6 +27,9 @@ import tv.obsidian.home.data.DayForecast
 import tv.obsidian.home.data.HomeLayout
 import tv.obsidian.home.data.Library
 import tv.obsidian.home.data.LibraryItem
+import tv.obsidian.home.data.LyricsRepo
+import tv.obsidian.home.ui.NowPlayingScreen
+import tv.obsidian.home.ui.PlayerMode
 import tv.obsidian.home.data.NowPlaying
 import tv.obsidian.home.data.Place
 import tv.obsidian.home.data.SportsRepo
@@ -87,7 +90,7 @@ class ScreensTest {
                 favorites = apps.map { a -> a.first }.take(8),
                 favoritesSeeded = true,
                 place = Place("Chicago, IL", 41.88, -87.63),
-                sports = it.sports.copy(favoriteTeams = listOf("nfl:CHI", "nba:CHI")),
+                sports = it.sports.copy(favoriteTeams = listOf("ncaab:PUR", "nfl:CHI", "nba:CHI")),
                 cinema = it.cinema.copy(tmdbKey = "preview", services = listOf("Netflix", "Hulu", "Max")),
             )
         }
@@ -100,8 +103,17 @@ class ScreensTest {
         val nba = SportsRepo.parseScoreboard("nba", res("nba.json")).mapIndexed { i, g ->
             if (i == 0) g.copy(state = "in", detail = "3rd 4:12", home = g.home.copy(score = "78"), away = g.away.copy(score = "81")) else g
         }
-        App.sports.setForPreview(SportsState(mapOf("nfl" to nfl, "nba" to nba), System.currentTimeMillis()))
-        App.nowPlaying.setForPreview(NowPlaying("com.apple.android.music", "Nights", "Frank Ocean", "Blonde", banner("♪", 0xFFFF8A3D.toInt(), 0xFF7A1FA2.toInt()), true))
+        App.nowPlaying.setForPreview(null)
+        val ufc = SportsRepo.parseUfc(res("ufc.json"))
+        val golf = SportsRepo.parseGolf(res("golf.json"))
+        val now = System.currentTimeMillis()
+        val pur = nba[1].copy(id = "pur", league = "ncaab", state = "pre", start = now + 2 * 3_600_000L + 15 * 60_000L, broadcast = "BTN",
+            home = nba[1].home.copy(abbr = "PUR", name = "Purdue"), away = nba[1].away.copy(abbr = "IU", name = "Indiana"))
+        App.sports.setForPreview(SportsState(mapOf("nfl" to nfl, "nba" to nba, "ncaab" to listOf(pur)), now, golf, ufc.map { it.copy(start = now + 6 * 3_600_000L) }))
+        App.wallpapers.setForPreview(App.wallpapers.previewBuiltIn("purdue_bb_1.jpg"))
+        App.lyrics.seed("Norworth & Von Tilzer", "Take Me Out to the Ball Game", LyricsRepo.parseLrc(
+            "[01:02.00]Take me out to the ball game,\n[01:06.00]Take me out with the crowd;\n[01:10.00]Buy me some peanuts and Cracker Jack,\n[01:16.00]I don't care if I never get back.\n[01:20.00]Let me root, root, root for the home team,\n[01:25.00]If they don't win, it's a shame."
+        ))
         val titles = listOf("Severance" to "tv", "The Bear" to "tv", "Dune: Part Two" to "movie", "Shōgun" to "tv", "Fallout" to "tv", "Oppenheimer" to "movie", "Arcane" to "tv", "Andor" to "tv")
         App.cinema.setForPreview(CinemaState(
             recs = titles.mapIndexed { i, (t, ty) -> Title(i + 1, ty, t, "202${i % 5}", overview = "A sample overview for $t.", rating = 8.0 + i * 0.1, because = "Stranger Things", services = listOf(listOf("Netflix", "Hulu", "Max")[i % 3])) },
@@ -113,7 +125,9 @@ class ScreensTest {
         )))
     }
 
-    private fun shot(name: String, content: @Composable () -> Unit) {
+    private fun shot(name: String, spinning: Boolean = false, content: @Composable () -> Unit) {
+        // The record spins forever, so drive the clock by hand or Compose never looks idle.
+        if (spinning) compose.mainClock.autoAdvance = false
         compose.setContent { ObsidianTheme { Box(Modifier.fillMaxSize()) { content() } } }
         compose.mainClock.advanceTimeBy(2_000)
         compose.waitForIdle()
@@ -160,4 +174,18 @@ class ScreensTest {
 
     @Test
     fun settings() = shot("8_settings") { homeAt(Tab.SETTINGS, null) }
+
+    private fun playing() = App.nowPlaying.setForPreview(NowPlaying(
+        "com.spotify.tv.android", "Take Me Out to the Ball Game", "Norworth & Von Tilzer", "Game Day",
+        banner("GAME DAY", 0xFFCFB991.toInt(), 0xFF3A2C14.toInt()), true, position = 72_500, duration = 178_000,
+    ))
+
+    @Test
+    fun vinyl() { playing(); shot("9_vinyl", spinning = true) { NowPlayingScreen(PlayerMode.VINYL) } }
+
+    @Test
+    fun lyrics() { playing(); shot("10_lyrics") { NowPlayingScreen(PlayerMode.LYRICS) } }
+
+    @Test
+    fun cleanWhilePlaying() { playing(); shot("11_clean_music", spinning = true) { Backdrop(tint = null); CleanScreen() } }
 }

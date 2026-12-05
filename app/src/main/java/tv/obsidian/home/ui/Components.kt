@@ -101,7 +101,7 @@ fun Glass(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(20.dp
     Column(
         modifier
             .clip(shape)
-            .background(Color(0x66101018))
+            .background(Color(0x80101010))
             .border(1.dp, Obs.Edge, shape)
             .padding(18.dp),
         content = content,

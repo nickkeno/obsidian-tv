@@ -10,6 +10,7 @@ import tv.obsidian.home.data.CinemaRepo
 import tv.obsidian.home.data.Config
 import tv.obsidian.home.data.JsonStore
 import tv.obsidian.home.data.Library
+import tv.obsidian.home.data.LyricsRepo
 import tv.obsidian.home.data.NowPlayingRepo
 import tv.obsidian.home.data.SportsRepo
 import tv.obsidian.home.data.WallpaperRepo
@@ -32,6 +33,7 @@ open class ObsidianApp : Application() {
     lateinit var sports: SportsRepo
     lateinit var cinema: CinemaRepo
     lateinit var nowPlaying: NowPlayingRepo
+    val lyrics = LyricsRepo()
     lateinit var wallpapers: WallpaperRepo
     lateinit var adb: AdbManager
     lateinit var system: SystemTools
@@ -42,6 +44,7 @@ open class ObsidianApp : Application() {
         super.onCreate()
         App.instance = this
         config = JsonStore(File(filesDir, "config.json"), Config.serializer()) { Config() }
+        config.update { it.migrated() }
         library = JsonStore(File(filesDir, "library.json"), Library.serializer()) { Library() }
         apps = AppsRepo(this)
         weather = WeatherRepo(this)
@@ -80,6 +83,7 @@ object App {
     val sports get() = instance.sports
     val cinema get() = instance.cinema
     val nowPlaying get() = instance.nowPlaying
+    val lyrics get() = instance.lyrics
     val wallpapers get() = instance.wallpapers
     val adb get() = instance.adb
     val system get() = instance.system

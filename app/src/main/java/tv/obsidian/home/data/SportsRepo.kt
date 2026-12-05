@@ -14,15 +14,20 @@ import org.json.JSONObject
 import tv.obsidian.home.App
 import java.time.Instant
 
-data class League(val key: String, val label: String, val path: String)
+enum class LeagueKind { TEAMS, GOLF, UFC }
+
+/** [query] widens ESPN's college scoreboards, which otherwise only list ranked / featured games. */
+data class League(val key: String, val label: String, val path: String, val kind: LeagueKind = LeagueKind.TEAMS, val query: String = "")
 
 val LEAGUES = listOf(
     League("nfl", "NFL", "football/nfl"),
     League("nba", "NBA", "basketball/nba"),
     League("mlb", "MLB", "baseball/mlb"),
     League("nhl", "NHL", "hockey/nhl"),
-    League("ncaaf", "NCAAF", "football/college-football"),
-    League("ncaab", "NCAAB", "basketball/mens-college-basketball"),
+    League("ncaaf", "NCAAF", "football/college-football", query = "?groups=80&limit=300"),
+    League("ncaab", "NCAAB", "basketball/mens-college-basketball", query = "?groups=50&limit=500"),
+    League("golf", "Golf", "golf/pga", LeagueKind.GOLF),
+    League("ufc", "UFC", "mma/ufc", LeagueKind.UFC),
     League("wnba", "WNBA", "basketball/wnba"),
     League("mls", "MLS", "soccer/usa.1"),
     League("epl", "Premier League", "soccer/eng.1"),
@@ -57,8 +62,45 @@ data class Game(
 
 data class TeamOption(val league: String, val abbr: String, val name: String, val logo: String?)
 
-data class SportsState(val games: Map<String, List<Game>> = emptyMap(), val updated: Long = 0) {
+data class GolfLeader(val pos: String, val name: String, val short: String, val score: String)
+
+data class GolfEvent(
+    val id: String,
+    val name: String,
+    /** "pre", "in" or "post". */
+    val state: String,
+    val detail: String,
+    val start: Long,
+    val end: Long,
+    val leaders: List<GolfLeader>,
+) {
+    val live get() = state == "in"
+}
+
+data class Fight(val red: String, val blue: String, val weight: String, val winner: String?)
+
+data class FightCard(
+    val id: String,
+    val name: String,
+    val state: String,
+    val detail: String,
+    /** First fight (prelims). */
+    val start: Long,
+    /** Last fight on ESPN's list is the main event. */
+    val main: Fight?,
+    val fights: List<Fight>,
+) {
+    val live get() = state == "in"
+}
+
+data class SportsState(
+    val games: Map<String, List<Game>> = emptyMap(),
+    val updated: Long = 0,
+    val golf: List<GolfEvent> = emptyList(),
+    val ufc: List<FightCard> = emptyList(),
+) {
     val all get() = games.values.flatten()
+    val anyLive get() = all.any { it.live } || golf.any { it.live } || ufc.any { it.live }
 }
 
 class SportsRepo(private val ctx: Context) {
@@ -74,7 +116,7 @@ class SportsRepo(private val ctx: Context) {
         App.scope.launch {
             while (true) {
                 // Poll fast while anything is live, slowly otherwise.
-                delay(if (_state.value.all.any { it.live }) 30_000L else 5 * 60_000L)
+                delay(if (_state.value.anyLive) 30_000L else 5 * 60_000L)
                 refresh()
             }
         }
@@ -82,16 +124,29 @@ class SportsRepo(private val ctx: Context) {
 
     suspend fun refresh() = coroutineScope {
         val leagues = App.config.value.sports.leagues.mapNotNull { league(it) }
-        val results = leagues.map { lg ->
+        fun url(lg: League) = "https://site.api.espn.com/apis/site/v2/sports/${lg.path}/scoreboard${lg.query}"
+        val old = _state.value
+        val teams = leagues.filter { it.kind == LeagueKind.TEAMS }.map { lg ->
             async {
                 lg.key to try {
-                    parseScoreboard(lg.key, Http.get("https://site.api.espn.com/apis/site/v2/sports/${lg.path}/scoreboard"))
+                    parseScoreboard(lg.key, Http.get(url(lg)))
                 } catch (e: Exception) {
-                    _state.value.games[lg.key] ?: emptyList()
+                    old.games[lg.key] ?: emptyList()
                 }
             }
-        }.awaitAll()
-        _state.value = SportsState(results.toMap(), System.currentTimeMillis())
+        }
+        val golf = leagues.firstOrNull { it.kind == LeagueKind.GOLF }?.let { lg ->
+            async { runCatching { parseGolf(Http.get(url(lg))) }.getOrDefault(old.golf) }
+        }
+        val ufc = leagues.firstOrNull { it.kind == LeagueKind.UFC }?.let { lg ->
+            async { runCatching { parseUfc(Http.get(url(lg))) }.getOrDefault(old.ufc) }
+        }
+        _state.value = SportsState(teams.awaitAll().toMap(), System.currentTimeMillis(), golf?.await() ?: emptyList(), ufc?.await() ?: emptyList())
+    }
+
+    fun spotlights(now: Long = System.currentTimeMillis()): List<Spotlight> {
+        val c = App.config.value.sports
+        return Spotlights.compute(_state.value, c.favoriteTeams, c.leagues, c.spotlightOrder, now)
     }
 
     /** The handful of games worth showing on clean mode: live favorites, other live games, then today's favorites. */
@@ -151,6 +206,71 @@ class SportsRepo(private val ctx: Context) {
             }
         }
 
+        fun parseGolf(body: String): List<GolfEvent> {
+            val events = JSONObject(body).optJSONArray("events") ?: return emptyList()
+            return (0 until events.length()).mapNotNull { i ->
+                runCatching {
+                    val e = events.getJSONObject(i)
+                    val st = e.getJSONObject("status").getJSONObject("type")
+                    val comp = e.getJSONArray("competitions").getJSONObject(0)
+                    val cs = comp.optJSONArray("competitors")
+                    val players = (0 until (cs?.length() ?: 0)).map { cs!!.getJSONObject(it) }
+                        .sortedBy { it.optInt("order", 9999) }
+                    // ESPN only gives a running order, so tied players share the position of the first one.
+                    val leaders = mutableListOf<GolfLeader>()
+                    for (p in players.take(10)) {
+                        val a = p.getJSONObject("athlete")
+                        val score = p.optString("score").ifBlank { "E" }
+                        val tied = players.count { it.optString("score") == p.optString("score") } > 1
+                        val firstAt = players.indexOfFirst { it.optString("score") == p.optString("score") } + 1
+                        leaders += GolfLeader(if (tied) "T$firstAt" else "${p.optInt("order", firstAt)}", a.optString("displayName"), a.optString("shortName", a.optString("displayName")), score)
+                    }
+                    GolfEvent(
+                        id = e.getString("id"),
+                        name = e.optString("shortName", e.optString("name")).ifBlank { e.optString("name") },
+                        state = st.optString("state", "pre"),
+                        detail = st.optString("shortDetail", st.optString("description")),
+                        start = parseTime(e.optString("date")),
+                        end = parseTime(e.optString("endDate")),
+                        leaders = leaders,
+                    )
+                }.getOrNull()
+            }
+        }
+
+        fun parseUfc(body: String): List<FightCard> {
+            val events = JSONObject(body).optJSONArray("events") ?: return emptyList()
+            return (0 until events.length()).mapNotNull { i ->
+                runCatching {
+                    val e = events.getJSONObject(i)
+                    val st = e.getJSONObject("status").getJSONObject("type")
+                    val comps = e.getJSONArray("competitions")
+                    val fights = (0 until comps.length()).mapNotNull { k ->
+                        val c = comps.getJSONObject(k)
+                        val cs = c.optJSONArray("competitors") ?: return@mapNotNull null
+                        if (cs.length() < 2) return@mapNotNull null
+                        val list = (0 until cs.length()).map { cs.getJSONObject(it) }.sortedBy { it.optInt("order", 0) }
+                        fun name(o: JSONObject) = o.optJSONObject("athlete")?.optString("displayName").orEmpty()
+                        Fight(
+                            red = name(list[0]),
+                            blue = name(list[1]),
+                            weight = c.optJSONObject("type")?.optString("abbreviation").orEmpty(),
+                            winner = list.firstOrNull { it.optBoolean("winner", false) }?.let { name(it) },
+                        )
+                    }
+                    FightCard(
+                        id = e.getString("id"),
+                        name = e.optString("name"),
+                        state = st.optString("state", "pre"),
+                        detail = st.optString("shortDetail", st.optString("description")),
+                        start = parseTime(e.optString("date")),
+                        main = fights.lastOrNull(),
+                        fights = fights,
+                    )
+                }.getOrNull()
+            }
+        }
+
         private fun parseTime(s: String): Long = try {
             // ESPN sends "2026-12-04T01:15Z" (no seconds).
             Instant.parse(if (s.length == 17) s.dropLast(1) + ":00Z" else s).toEpochMilli()
@@ -159,7 +279,7 @@ class SportsRepo(private val ctx: Context) {
         }
 
         suspend fun teams(leagueKey: String): List<TeamOption> {
-            val lg = league(leagueKey) ?: return emptyList()
+            val lg = league(leagueKey)?.takeIf { it.kind == LeagueKind.TEAMS } ?: return emptyList()
             val o = JSONObject(Http.get("https://site.api.espn.com/apis/site/v2/sports/${lg.path}/teams?limit=1000"))
             val arr = o.getJSONArray("sports").getJSONObject(0).getJSONArray("leagues").getJSONObject(0).getJSONArray("teams")
             return (0 until arr.length()).map { i ->

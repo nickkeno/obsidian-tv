@@ -1,0 +1,256 @@
+package tv.obsidian.home.ui
+
+import android.graphics.Bitmap
+import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.palette.graphics.Palette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import tv.obsidian.home.App
+import tv.obsidian.home.data.Lyrics
+import tv.obsidian.home.data.NowPlaying
+
+enum class PlayerMode { VINYL, LYRICS }
+
+/**
+ * Full-screen now playing for whatever music app is playing (Spotify, Amazon Music...): a spinning record with
+ * the album art as its label, or big synced lyrics. [ambient] = shown on clean mode, so no remote hints.
+ */
+@Composable
+fun NowPlayingScreen(mode: PlayerMode, ambient: Boolean = false) {
+    val npState by App.nowPlaying.state.collectAsState()
+    val np = npState
+    val glow by produceState(Color(0xFF6B5532), np?.art) {
+        val art = np?.art
+        value = if (art == null) Color(0xFF6B5532) else withContext(Dispatchers.Default) { paletteColor(art) }
+    }
+    Box(
+        Modifier.fillMaxSize().background(Color(0xFF070605)).drawBehind {
+            drawRect(Brush.radialGradient(listOf(glow.copy(alpha = 0.55f), Color.Transparent), Offset(size.width * 0.25f, size.height * 0.45f), size.width * 0.5f))
+            drawRect(Brush.radialGradient(listOf(glow.copy(alpha = 0.25f), Color.Transparent), Offset(size.width * 0.85f, size.height * 0.8f), size.width * 0.45f))
+        }
+    ) {
+        if (np == null) {
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                T("Nothing playing", Obs.H1)
+                T("Start a playlist in Spotify, then come back here.", Obs.Body)
+            }
+            return@Box
+        }
+        val lyrics by produceState<Lyrics?>(null, np.title, np.artist) { value = App.lyrics.find(np.artist, np.title, np.duration) }
+        val clock by produceState(SystemClock.elapsedRealtime()) {
+            while (true) { value = SystemClock.elapsedRealtime(); delay(200) }
+        }
+        val pos = np.positionNow(clock)
+        when (mode) {
+            PlayerMode.VINYL -> VinylLayout(np, lyrics, pos)
+            PlayerMode.LYRICS -> LyricsLayout(np, lyrics, pos)
+        }
+        if (!ambient) {
+            T(
+                "OK play / pause   ◀ ▶ skip   ▲ ▼ " + (if (mode == PlayerMode.VINYL) "lyrics" else "vinyl") + "   BACK close",
+                Obs.Small.copy(fontSize = 15.sp, color = Obs.Faint),
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp),
+            )
+        }
+    }
+}
+
+private fun appName(pkg: String): String = when (pkg) {
+    "com.spotify.tv.android", "com.spotify.music" -> "Spotify"
+    "com.amazon.bueller.music", "com.amazon.mp3" -> "Amazon Music"
+    "com.apple.android.music" -> "Apple Music"
+    else -> App.apps.labelFor(pkg)
+}
+
+private fun paletteColor(b: Bitmap): Color {
+    val p = Palette.from(b).maximumColorCount(12).generate()
+    val c = p.getVibrantColor(p.getDominantColor(0xFF6B5532.toInt()))
+    return Color(c)
+}
+
+@Composable
+private fun VinylLayout(np: NowPlaying, lyrics: Lyrics?, pos: Long) {
+    Row(Modifier.fillMaxSize().padding(start = 110.dp, end = 100.dp), verticalAlignment = Alignment.CenterVertically) {
+        Record(np, Modifier.size(700.dp))
+        Spacer(Modifier.width(110.dp))
+        Column(Modifier.weight(1f)) {
+            Label("Now playing · ${appName(np.pkg)}")
+            Spacer(Modifier.height(14.dp))
+            T(np.title, Obs.H1.copy(fontSize = 70.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 74.sp, letterSpacing = (-1.5).sp), maxLines = 2)
+            Spacer(Modifier.height(10.dp))
+            T(listOf(np.artist, np.album).filter { it.isNotBlank() }.joinToString(" · "), Obs.H2.copy(fontSize = 32.sp, fontWeight = FontWeight.Light, color = Obs.Dim))
+            Spacer(Modifier.height(40.dp))
+            Progress(pos, np.duration)
+            val lines = lyrics?.takeIf { it.synced }?.lines
+            if (lines != null) {
+                val i = lyrics.indexAt(pos)
+                Spacer(Modifier.height(40.dp))
+                T(lines.getOrNull(i)?.text?.let { "“$it”" } ?: "♪", Obs.Quote.copy(fontSize = 34.sp), maxLines = 2)
+                Spacer(Modifier.height(10.dp))
+                T(lines.getOrNull(i + 1)?.text ?: "", Obs.Quote.copy(fontSize = 26.sp, color = Obs.Faint), maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Progress(pos: Long, duration: Long) {
+    if (duration <= 0) return
+    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x33FFFFFF))) {
+        Box(Modifier.fillMaxWidth((pos.toFloat() / duration).coerceIn(0f, 1f)).height(8.dp).clip(RoundedCornerShape(4.dp)).background(Obs.Accent))
+    }
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth()) {
+        T(mmss(pos), Obs.Small)
+        Spacer(Modifier.weight(1f))
+        T(mmss(duration), Obs.Small)
+    }
+}
+
+private fun mmss(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
+
+/** The record: grooves and a light sheen stay put, the album-art label spins, the tonearm drops while playing. */
+@Composable
+private fun Record(np: NowPlaying, modifier: Modifier) {
+    val angle = remember { Animatable(0f) }
+    LaunchedEffect(np.playing) {
+        while (np.playing) {
+            angle.snapTo(angle.value % 360f)
+            angle.animateTo(angle.value + 360f, tween(1800, easing = LinearEasing))
+        }
+    }
+    // Swung off the record when paused, resting on the outer grooves while playing.
+    val arm by animateFloatAsState(if (np.playing) 12f else -22f, tween(900), label = "arm")
+    val art = remember(np.art) { np.art?.asImageBitmap() }
+    BoxWithConstraints(modifier) {
+        val d = maxWidth
+        Canvas(Modifier.fillMaxSize()) {
+            val r = size.minDimension / 2
+            val c = Offset(size.width / 2, size.height / 2)
+            drawCircle(Color(0x99000000), r * 1.02f, c + Offset(0f, r * 0.05f))
+            drawCircle(Color(0xFF0C0C0C), r, c)
+            var gr = r * 0.36f
+            var k = 0
+            while (gr < r * 0.97f) {
+                drawCircle(if (k % 2 == 0) Color(0x14FFFFFF) else Color(0x08FFFFFF), gr, c, style = Stroke(1.2f))
+                gr += 3.2f; k++
+            }
+            drawCircle(Color(0x22FFFFFF), r * 0.985f, c, style = Stroke(2f))
+            drawCircle(
+                Brush.sweepGradient(listOf(Color.Transparent, Color(0x1FFFFFFF), Color.Transparent, Color.Transparent, Color(0x14FFFFFF), Color.Transparent), c),
+                r * 0.97f, c,
+            )
+        }
+        // Label: album art, spinning.
+        val label = d * 0.34f
+        Box(Modifier.align(Alignment.Center).size(label).rotate(angle.value).clip(CircleShape).background(Brush.linearGradient(listOf(Obs.Accent, Color(0xFF3A2C14))))) {
+            if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else T(np.title, Obs.H3.copy(textAlign = TextAlign.Center, color = Color.Black), Modifier.align(Alignment.Center).padding(20.dp), maxLines = 3)
+        }
+        Box(Modifier.align(Alignment.Center).size(d * 0.025f).clip(CircleShape).background(Color(0xFF050505)))
+        // Tonearm, pivoting from the top right corner.
+        Canvas(Modifier.fillMaxSize()) {
+            val pivot = Offset(size.width * 0.98f, size.height * 0.04f)
+            rotate(arm, pivot) {
+                val len = size.height * 0.62f
+                val end = Offset(pivot.x - len * 0.18f, pivot.y + len)
+                drawLine(Color(0xFFB8B8B8), pivot, end, strokeWidth = size.width * 0.016f, cap = StrokeCap.Round)
+                drawLine(Color(0x66FFFFFF), pivot, end, strokeWidth = size.width * 0.005f, cap = StrokeCap.Round)
+                rotate(-10f, end) { drawRoundRect(Color(0xFFD0D0D0), end - Offset(size.width * 0.02f, 0f), Size(size.width * 0.045f, size.height * 0.07f), androidx.compose.ui.geometry.CornerRadius(6f)) }
+            }
+            drawCircle(Color(0xFF2A2A2A), size.width * 0.045f, pivot)
+            drawCircle(Color(0xFFBDBDBD), size.width * 0.022f, pivot)
+        }
+    }
+}
+
+@Composable
+private fun LyricsLayout(np: NowPlaying, lyrics: Lyrics?, pos: Long) {
+    Box(Modifier.fillMaxSize()) {
+        val lines = lyrics?.lines
+        if (lines.isNullOrEmpty()) {
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                T("No lyrics found for this one", Obs.H1)
+                T("Lyrics come from LRCLIB, a free lyrics library. Popular songs usually have them.", Obs.Body)
+            }
+        } else if (!lyrics.synced) {
+            Column(Modifier.align(Alignment.Center).padding(horizontal = 200.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                lines.take(9).forEach { T(it.text, Obs.H2.copy(fontSize = 34.sp, textAlign = TextAlign.Center)) }
+                T("(these lyrics aren't synced to the song)", Obs.Small)
+            }
+        } else {
+            val i = lyrics.indexAt(pos)
+            Column(Modifier.align(Alignment.Center).fillMaxWidth().offset(y = (-30).dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                for (k in i - 2..i + 2) {
+                    val text = lines.getOrNull(k)?.text ?: ""
+                    val cur = k == i
+                    val alpha = when (kotlin.math.abs(k - i)) { 0 -> 1f; 1 -> 0.5f; else -> 0.25f }
+                    T(
+                        text, Obs.H1.copy(
+                            fontSize = if (cur) 68.sp else 56.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center,
+                            color = (if (cur) Obs.Accent else Obs.Text).copy(alpha = alpha), letterSpacing = (-1).sp,
+                        ), Modifier.padding(horizontal = 120.dp), maxLines = 1,
+                    )
+                }
+            }
+        }
+        Row(Modifier.align(Alignment.BottomStart).padding(start = 60.dp, bottom = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(100.dp).clip(RoundedCornerShape(12.dp)).background(Obs.Glass)) {
+                np.art?.let { Image(remember(it) { it.asImageBitmap() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            }
+            Spacer(Modifier.width(22.dp))
+            Column {
+                T(np.title, Obs.H2.copy(fontWeight = FontWeight.Bold))
+                T("${np.artist} · ${mmss(pos)}" + if (np.duration > 0) " / ${mmss(np.duration)}" else "", Obs.Body)
+            }
+        }
+        T("Lyrics: LRCLIB", Obs.Small.copy(fontSize = 12.sp), Modifier.align(Alignment.BottomEnd).padding(end = 60.dp, bottom = 66.dp))
+    }
+}

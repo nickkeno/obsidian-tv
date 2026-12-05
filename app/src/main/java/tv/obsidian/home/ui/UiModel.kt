@@ -31,12 +31,15 @@ class UiModel(private val scope: CoroutineScope) {
     var focusedPkg by mutableStateOf<String?>(null)
     var dialog by mutableStateOf<Dialog?>(null)
     var focusedTitle by mutableStateOf<Title?>(null)
+    /** Full-screen now playing (vinyl / lyrics), opened from the Music tab. */
+    var player by mutableStateOf<PlayerMode?>(null)
     /** Bumped whenever the home page should grab focus again. */
     var homeEpoch by mutableIntStateOf(0)
     var lastInput = SystemClock.uptimeMillis()
 
     fun goHome() {
         dialog = null
+        player = null
         clean = false
         tab = Tab.HOME
         homeEpoch++

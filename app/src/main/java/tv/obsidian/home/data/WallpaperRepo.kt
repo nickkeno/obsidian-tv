@@ -8,45 +8,118 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import tv.obsidian.home.App
 import java.io.File
 import java.io.FileOutputStream
 
-/** Your uploaded wallpapers, rotated on a timer. */
+/** A photo that ships with the app. [focusY] is -1 (top) to 1 (bottom): where to crop on a 16:9 screen. */
+data class BuiltInPhoto(val file: String, val tags: List<String>, val credit: String, val focusY: Float = 0f)
+
+val BUILT_IN_PHOTOS = listOf(
+    BuiltInPhoto("ufc_whitehouse_1.jpg", listOf("ufc"), "UFC at the White House · U.S. Dept. of the Interior · Public domain", -0.2f),
+    BuiltInPhoto("ufc_whitehouse_2.jpg", listOf("ufc"), "UFC at the White House · U.S. Dept. of the Interior · Public domain"),
+    BuiltInPhoto("ufc_whitehouse_3.jpg", listOf("ufc"), "UFC at the White House · U.S. Dept. of the Interior · Public domain", -0.3f),
+    BuiltInPhoto("ufc_whitehouse_4.jpg", listOf("ufc"), "UFC at the White House · U.S. Dept. of the Interior · Public domain"),
+    BuiltInPhoto("bears_1.jpg", listOf("nfl:CHI"), "Bears at Soldier Field · Jauerback · CC BY-SA 3.0"),
+    BuiltInPhoto("bears_2.jpg", listOf("nfl:CHI"), "Soldier Field · U.S. Navy · Public domain"),
+    BuiltInPhoto("bears_3.jpg", listOf("nfl:CHI"), "Soldier Field · Loco Steve · CC BY 2.0"),
+    BuiltInPhoto("cubs_1.jpg", listOf("mlb:CHC"), "Wrigley Field · Sea Cow · CC BY-SA 4.0"),
+    BuiltInPhoto("cubs_2.jpg", listOf("mlb:CHC"), "Wrigley Field · Unique View · CC BY-SA 2.0"),
+    BuiltInPhoto("cubs_3.jpg", listOf("mlb:CHC"), "Wrigley Field · jimcchou · CC BY 2.0", 0.2f),
+    BuiltInPhoto("purdue_fb_1.jpg", listOf("ncaaf:PUR", "purdue"), "Ross-Ade Stadium · Tstuddud · Public domain", 0.2f),
+    BuiltInPhoto("purdue_fb_2.jpg", listOf("ncaaf:PUR", "purdue"), "Ross-Ade Stadium · Lectrician2 · CC BY-SA 4.0", 0.5f),
+    BuiltInPhoto("purdue_fb_3.jpg", listOf("ncaaf:PUR", "purdue"), "Purdue All-American Marching Band · Ezipper · Public domain", -0.25f),
+    BuiltInPhoto("purdue_bb_1.jpg", listOf("ncaab:PUR", "purdue"), "Purdue basketball · JJSnickers · CC BY-SA 2.0", -0.1f),
+    BuiltInPhoto("purdue_bb_2.jpg", listOf("ncaab:PUR", "purdue"), "Mackey Arena · Julian Herzog · CC BY 4.0"),
+)
+
+/** What's on screen behind everything. */
+data class Wall(val id: String, val bitmap: Bitmap, val credit: String?, val focusY: Float)
+
+private data class Candidate(val id: String, val tags: List<String>, val credit: String?, val focusY: Float, val load: () -> Bitmap?)
+
+/**
+ * Your uploads plus the built-in sports photos. On game day it sticks to photos for whatever is live or about to
+ * start (Purdue tipping off tonight, a UFC card in progress), otherwise it rotates through everything.
+ */
 class WallpaperRepo(private val ctx: Context) {
     val dir = File(ctx.filesDir, "wallpapers").apply { mkdirs() }
-    private val _current = MutableStateFlow<Bitmap?>(null)
-    val current: StateFlow<Bitmap?> = _current
-    private var index = 0
+    private val _current = MutableStateFlow<Wall?>(null)
+    val current: StateFlow<Wall?> = _current
+    private var pool: List<Candidate> = emptyList()
+    private var poolKey = ""
+    private var index = -1
+    private var shownAt = 0L
+    private val lock = Mutex()
 
     fun files(): List<File> = dir.listFiles()?.filter { it.isFile && it.extension == "jpg" }?.sortedBy { it.name } ?: emptyList()
 
+    /** Upload tags live in the file name: wp_<time>__nfl-CHI.jpg. */
+    fun tagOf(f: File): String? = f.nameWithoutExtension.substringAfter("__", "").takeIf { it.isNotBlank() }?.replace('-', ':')
+
     fun start() {
         App.scope.launch {
-            showIndex(0)
             while (true) {
-                val minutes = App.config.value.wallpaper.rotateMinutes
-                delay((if (minutes <= 0) 10 else minutes) * 60_000L)
-                if (minutes > 0) next()
+                runCatching { tick() }
+                delay(30_000)
             }
         }
     }
 
-    suspend fun next() = showIndex(index + 1)
+    /** Re-picks the pool every 30 seconds; switches right away when what's live changes, else on the rotate timer. */
+    private suspend fun tick(forceNext: Boolean = false) = lock.withLock {
+        val (key, next) = choosePool()
+        val minutes = App.config.value.wallpaper.rotateMinutes
+        val due = minutes > 0 && System.currentTimeMillis() - shownAt > minutes * 60_000L
+        if (key != poolKey || next.map { it.id } != pool.map { it.id }) {
+            pool = next
+            poolKey = key
+            index = if (next.isEmpty()) -1 else (0 until next.size).random()
+            show()
+        } else if (forceNext || due || _current.value == null) {
+            index = if (pool.isEmpty()) -1 else (index + 1) % pool.size
+            show()
+        }
+    }
 
-    private suspend fun showIndex(i: Int) {
-        val list = files()
-        if (list.isEmpty()) {
+    private fun choosePool(): Pair<String, List<Candidate>> {
+        val cfg = App.config.value.wallpaper
+        val uploads = files().map { f -> Candidate("file:${f.name}", listOfNotNull(tagOf(f)), null, 0f) { decodeFile(f) } }
+        val builtIn = if (cfg.builtIn) BUILT_IN_PHOTOS.map { p -> Candidate("asset:${p.file}", p.tags, p.credit, p.focusY) { decodeAsset(p.file) } } else emptyList()
+        val all = uploads + builtIn
+        if (cfg.gameDay) {
+            for (sp in App.sports.spotlights()) {
+                for (tag in sp.tags) {
+                    val match = all.filter { tag in it.tags }
+                    if (match.isNotEmpty()) return "${sp.key}/$tag" to match
+                }
+            }
+        }
+        // Nothing live or coming up: rotate through everything.
+        return "all" to all
+    }
+
+    suspend fun next() = tick(forceNext = true)
+
+    fun setForPreview(w: Wall?) { _current.value = w }
+    fun previewBuiltIn(file: String): Wall? = BUILT_IN_PHOTOS.firstOrNull { it.file == file }?.let { p -> decodeAsset(p.file)?.let { Wall("asset:${p.file}", it, p.credit, p.focusY) } }
+
+    private suspend fun show() {
+        val c = pool.getOrNull(index)
+        if (c == null) {
             _current.value = null
             return
         }
-        index = ((i % list.size) + list.size) % list.size
-        _current.value = withContext(Dispatchers.IO) { decode(list[index], 1920) }
+        val bmp = withContext(Dispatchers.IO) { runCatching { c.load() }.getOrNull() } ?: return
+        _current.value = Wall(c.id, bmp, c.credit, c.focusY)
+        shownAt = System.currentTimeMillis()
     }
 
-    /** Saves an uploaded image, scaled down to TV size. */
-    suspend fun add(bytes: ByteArray): String = withContext(Dispatchers.IO) {
+    /** Saves an uploaded image, scaled down to TV size. [tag] ties it to a team or sport ("nfl:CHI", "golf"). */
+    suspend fun add(bytes: ByteArray, tag: String? = null): String = withContext(Dispatchers.IO) {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
         require(opts.outWidth > 0) { "That file isn't an image Android can read (try JPG or PNG)." }
@@ -54,22 +127,27 @@ class WallpaperRepo(private val ctx: Context) {
         while (opts.outWidth / (sample * 2) >= 1920) sample *= 2
         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: error("Could not decode image")
-        val name = "wp_${System.currentTimeMillis()}.jpg"
+        val safeTag = tag?.trim()?.takeIf { it.isNotEmpty() }?.replace(':', '-')?.filter { it.isLetterOrDigit() || it == '-' }
+        val name = "wp_${System.currentTimeMillis()}" + (safeTag?.let { "__$it" } ?: "") + ".jpg"
         FileOutputStream(File(dir, name)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-        showIndex(files().indexOfFirst { it.name == name })
+        poolKey = ""
+        tick()
         name
     }
 
     suspend fun remove(name: String) {
         File(dir, File(name).name).delete()
-        showIndex(index)
+        poolKey = ""
+        tick()
     }
 
-    private fun decode(f: File, maxW: Int): Bitmap? {
+    private fun decodeAsset(name: String): Bitmap? = ctx.assets.open("photos/$name").use { BitmapFactory.decodeStream(it) }
+
+    private fun decodeFile(f: File): Bitmap? {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.path, opts)
         var sample = 1
-        while (opts.outWidth / (sample * 2) >= maxW) sample *= 2
+        while (opts.outWidth / (sample * 2) >= 1920) sample *= 2
         return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 }

@@ -9,6 +9,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import tv.obsidian.home.system.MediaListenerService
@@ -20,7 +21,20 @@ data class NowPlaying(
     val album: String,
     val art: Bitmap?,
     val playing: Boolean,
-)
+    /** Position (ms) at [positionAt] (SystemClock.elapsedRealtime), moving at [speed]. */
+    val position: Long = 0,
+    val positionAt: Long = 0,
+    val speed: Float = 1f,
+    val duration: Long = 0,
+) {
+    fun positionNow(nowElapsed: Long = SystemClock.elapsedRealtime()): Long {
+        if (!playing || positionAt == 0L) return position
+        val p = position + ((nowElapsed - positionAt) * speed).toLong()
+        return if (duration > 0) p.coerceIn(0, duration) else p.coerceAtLeast(0)
+    }
+
+    val isMusic get() = pkg in AppsRepo.MUSIC_APPS
+}
 
 /**
  * Watches media sessions (Apple Music, Spotify, YouTube, Plex...) through the notification-listener
@@ -92,6 +106,10 @@ class NowPlayingRepo(private val ctx: Context) {
             album = md.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "",
             art = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON),
             playing = c.playbackState?.state == PlaybackState.STATE_PLAYING,
+            position = c.playbackState?.position?.coerceAtLeast(0) ?: 0,
+            positionAt = c.playbackState?.lastPositionUpdateTime ?: 0,
+            speed = c.playbackState?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
+            duration = md.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0),
         )
     }
 

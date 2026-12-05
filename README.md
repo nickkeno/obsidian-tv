@@ -54,3 +54,28 @@ First install link for Downloader: `https://github.com/nickkeno/obsidian-tv/rele
 ./gradlew :app:testDebugUnitTest        # parser tests + screenshots into screenshots/
 ```
 The signing key in `app/obsidian.keystore` stays fixed so new builds install over old ones.
+
+## Photos, fonts and lyrics
+
+Clean mode comes with free sports photos from Wikimedia Commons, shown in black and white. On game day it sticks to
+photos for whatever is live or starting soon (Purdue tipping off, a UFC card, the Bears). Upload your own from the
+phone page and tag them for a team or sport.
+
+| Photo | Author | License |
+| --- | --- | --- |
+| UFC at the White House (4 photos) | U.S. Department of the Interior | Public domain |
+| Bears vs Titans, Soldier Field | Jauerback | CC BY-SA 3.0 |
+| Soldier Field (parachute flyover) | U.S. Navy | Public domain |
+| Soldier Field | Loco Steve | CC BY 2.0 |
+| Wrigley Field (aerial) | Sea Cow | CC BY-SA 4.0 |
+| Wrigley Field rooftops | Unique View | CC BY-SA 2.0 |
+| Wrigley Field 400 ft sign | jimcchou | CC BY 2.0 |
+| Ross-Ade Stadium | Tstuddud | Public domain |
+| Ross-Ade Stadium (aerial) | Lectrician2 | CC BY-SA 4.0 |
+| Purdue All-American Marching Band, Block P | Ezipper | Public domain |
+| Purdue basketball, 2009 | JJSnickers | CC BY-SA 2.0 |
+| Mackey Arena | Julian Herzog | CC BY 4.0 |
+
+Fonts: Big Shoulders Display (clock) and Playfair Display Italic (quote), both SIL Open Font License; license texts
+are in `app/src/main/assets/licenses`. Synced lyrics come from [LRCLIB](https://lrclib.net). Scores, golf and UFC
+come from ESPN's public scoreboards.

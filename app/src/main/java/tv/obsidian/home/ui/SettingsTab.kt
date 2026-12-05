@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tv.obsidian.home.App
 import tv.obsidian.home.BuildConfig
+import tv.obsidian.home.data.BUILT_IN_PHOTOS
 import tv.obsidian.home.data.HomeLayout
 import tv.obsidian.home.data.TileShape
 import tv.obsidian.home.system.AdbStatus
@@ -100,7 +101,7 @@ fun SettingsTab(ui: UiModel) {
                 Setting("ADB connection", when (val a = adb) {
                     is AdbStatus.Connected -> "Connected ✓ (${a.host})"
                     is AdbStatus.Connecting -> "Trying ${a.host}… accept \"Allow USB debugging?\" if it pops up"
-                    is AdbStatus.Failed -> a.message
+                    is AdbStatus.Failed -> if (status.writeSecure) "Not needed: the laptop setup already did this ✓" else a.message
                     AdbStatus.Unknown -> "Not tested (press to test)"
                 }) { scope.launch { App.adb.test(); App.system.refreshStatus() } }
             }
@@ -109,7 +110,10 @@ fun SettingsTab(ui: UiModel) {
             item { Setting("Home layout", cfg.layout.name.lowercase().replaceFirstChar { it.uppercase() }) { App.config.update { it.copy(layout = HomeLayout.entries[(it.layout.ordinal + 1) % HomeLayout.entries.size]) } } }
             item { Setting("Tile size", "${(cfg.tileScale * 100).toInt()}%") { App.config.update { c -> c.copy(tileScale = SCALE_STEPS[(SCALE_STEPS.indexOfFirst { kotlin.math.abs(it - c.tileScale) < 0.01f } + 1) % SCALE_STEPS.size]) } } }
             item { Setting("Tile shape", cfg.tileShape.name.lowercase().replaceFirstChar { it.uppercase() }) { App.config.update { it.copy(tileShape = TileShape.entries[(it.tileShape.ordinal + 1) % TileShape.entries.size]) } } }
-            item { Setting("Next wallpaper", "${App.wallpapers.files().size} wallpapers • add more from your phone") { scope.launch { App.wallpapers.next() } } }
+            item { Setting("Next photo", "${App.wallpapers.files().size} of yours + ${if (cfg.wallpaper.builtIn) BUILT_IN_PHOTOS.size else 0} sports photos • add more from your phone") { scope.launch { App.wallpapers.next() } } }
+            item { Setting("Game-day photos", if (cfg.wallpaper.gameDay) "On: photos follow what's live or starting soon" else "Off: just rotate") { App.config.update { it.copy(wallpaper = it.wallpaper.copy(gameDay = !it.wallpaper.gameDay)) }; scope.launch { App.wallpapers.next() } } }
+            item { Setting("Black & white photos", onOff(cfg.wallpaper.blackAndWhite)) { App.config.update { it.copy(wallpaper = it.wallpaper.copy(blackAndWhite = !it.wallpaper.blackAndWhite)) } } }
+            item { Setting("Built-in sports photos", onOff(cfg.wallpaper.builtIn)) { App.config.update { it.copy(wallpaper = it.wallpaper.copy(builtIn = !it.wallpaper.builtIn)) }; scope.launch { App.wallpapers.next() } } }
             item { Setting("Clock", if (cfg.use24h) "24-hour" else "12-hour") { App.config.update { it.copy(use24h = !it.use24h) } } }
             item { Setting("Temperature", if (cfg.fahrenheit) "°F" else "°C") { App.config.update { it.copy(fahrenheit = !it.fahrenheit) } } }
 
@@ -119,6 +123,8 @@ fun SettingsTab(ui: UiModel) {
             item { Setting("Start in clean mode", onOff(cfg.clean.startInClean)) { App.config.update { it.copy(clean = it.clean.copy(startInClean = !it.clean.startInClean)) } } }
             item { Setting("Show scores", onOff(cfg.clean.showScores)) { App.config.update { it.copy(clean = it.clean.copy(showScores = !it.clean.showScores)) } } }
             item { Setting("Show weather", onOff(cfg.clean.showWeather)) { App.config.update { it.copy(clean = it.clean.copy(showWeather = !it.clean.showWeather)) } } }
+            item { Setting("Daily quote", onOff(cfg.clean.showQuote)) { App.config.update { it.copy(clean = it.clean.copy(showQuote = !it.clean.showQuote)) } } }
+            item { Setting("Record player when music plays", onOff(cfg.clean.vinylWhenPlaying)) { App.config.update { it.copy(clean = it.clean.copy(vinylWhenPlaying = !it.clean.vinylWhenPlaying)) } } }
             item { Setting("Keep screen awake on clean mode", onOff(cfg.clean.keepAwake)) { App.config.update { it.copy(clean = it.clean.copy(keepAwake = !it.clean.keepAwake)) } } }
             item { Setting("Preview clean mode", "") { ui.clean = true } }
 

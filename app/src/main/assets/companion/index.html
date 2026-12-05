@@ -85,8 +85,13 @@
     </div>
     <div class="card">
       <h2>Wallpapers</h2>
-      <div class="muted">Upload photos from your phone. They rotate on the TV.</div>
+      <div class="muted">Your photos plus the built-in sports photos. On game day the TV sticks to photos for whatever is live or starting soon.</div>
+      <div class="row"><span class="grow">New uploads show for</span>
+        <select id="wpTag" style="width:auto"><option value="">Any time</option><option value="ncaab:PUR">Purdue basketball</option><option value="ncaaf:PUR">Purdue football</option><option value="purdue">Any Purdue game</option><option value="nfl:CHI">Bears</option><option value="mlb:CHC">Cubs</option><option value="ufc">UFC</option><option value="golf">Golf</option></select></div>
       <div class="chips"><label class="btn">Upload photos<input type="file" id="wpUpload" accept="image/*" multiple hidden></label><button id="wpNext">Show next on TV</button></div>
+      <label class="row"><span class="grow">Game-day photos</span><input type="checkbox" data-wp="gameDay"></label>
+      <label class="row"><span class="grow">Black &amp; white</span><input type="checkbox" data-wp="blackAndWhite"></label>
+      <label class="row"><span class="grow">Built-in sports photos</span><input type="checkbox" data-wp="builtIn"></label>
       <div class="row"><span class="grow">Change every</span>
         <select id="rotate" style="width:auto"><option value="0">Never</option><option value="1">1 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="30">30 min</option><option value="60">1 hour</option></select></div>
       <div class="row"><span class="grow">Darken</span><span id="dimVal" class="muted"></span></div>
@@ -101,6 +106,8 @@
       <label class="row"><span class="grow">Show weather</span><input type="checkbox" data-clean="showWeather"></label>
       <label class="row"><span class="grow">Show live scores</span><input type="checkbox" data-clean="showScores"></label>
       <label class="row"><span class="grow">Show Now Playing</span><input type="checkbox" data-clean="showNowPlaying"></label>
+      <label class="row"><span class="grow">Daily quote</span><input type="checkbox" data-clean="showQuote"></label>
+      <label class="row"><span class="grow">Record player when music plays</span><input type="checkbox" data-clean="vinylWhenPlaying"></label>
       <label class="row"><span class="grow">Keep screen awake on clean mode</span><input type="checkbox" data-clean="keepAwake"></label>
       <div class="row"><span class="grow">Back to clean mode after</span>
         <select id="idle" style="width:auto"><option value="15">15 sec</option><option value="30">30 sec</option><option value="45">45 sec</option><option value="60">1 min</option><option value="120">2 min</option><option value="300">5 min</option><option value="0">Never</option></select></div>
@@ -126,6 +133,11 @@
       <div class="row"><select id="teamLeague"></select></div>
       <input type="search" id="teamFilter" placeholder="Filter teams">
       <div id="teamList"></div>
+    </div>
+    <div class="card">
+      <h2>When two things overlap</h2>
+      <div class="muted">If two are live (or starting) at once, the higher one gets the photos and the first widget.</div>
+      <div id="spotOrder"></div>
     </div>
   </section>
 
@@ -345,10 +357,12 @@ function renderLook() {
   $('dim').value = cfg.wallpaper.dim; $('dimVal').textContent = Math.round(cfg.wallpaper.dim * 100) + '%';
   $('idle').value = String(cfg.clean.idleSeconds);
   document.querySelectorAll('[data-clean]').forEach(el => el.checked = !!cfg.clean[el.dataset.clean]);
+  document.querySelectorAll('[data-wp]').forEach(el => el.checked = !!cfg.wallpaper[el.dataset.wp]);
   $('placeNow').textContent = cfg.place ? 'Now: ' + cfg.place.name : 'Not set yet';
   const th = $('thumbs'); th.replaceChildren();
   S.wallpapers.forEach(n => th.append(h('div', {},
     h('img', { src: '/api/wallpaper/file?name=' + encodeURIComponent(n) + '&t=' + encodeURIComponent(T), loading: 'lazy' }),
+    n.includes('__') ? h('span', { class: 'muted', style: 'font-size:11px' }, tagName(n.split('__')[1].replace('.jpg', '').replace('-', ':'))) : '',
     h('button', { class: 'small danger', on: { click: () => post('/api/wallpaper/delete?name=' + encodeURIComponent(n)).then(load) } }, '✕'))));
 }
 $('scale').addEventListener('input', e => { cfg.tileScale = parseFloat(e.target.value); $('scaleVal').textContent = Math.round(cfg.tileScale * 100) + '%'; save(); });
@@ -359,11 +373,15 @@ $('rotate').addEventListener('change', e => { cfg.wallpaper.rotateMinutes = pars
 $('dim').addEventListener('input', e => { cfg.wallpaper.dim = parseFloat(e.target.value); $('dimVal').textContent = Math.round(cfg.wallpaper.dim * 100) + '%'; save(); });
 $('idle').addEventListener('change', e => { cfg.clean.idleSeconds = parseInt(e.target.value); save(); });
 document.querySelectorAll('[data-clean]').forEach(el => el.addEventListener('change', () => { cfg.clean[el.dataset.clean] = el.checked; save(); }));
+document.querySelectorAll('[data-wp]').forEach(el => el.addEventListener('change', () => { cfg.wallpaper[el.dataset.wp] = el.checked; save(); }));
+const TAG_NAMES = { 'ncaab:PUR': 'Purdue basketball', 'ncaaf:PUR': 'Purdue football', 'purdue': 'Purdue', 'nfl:CHI': 'Bears', 'mlb:CHC': 'Cubs', 'ufc': 'UFC', 'golf': 'Golf' };
+function tagName(t) { return TAG_NAMES[t] || t.replace(':', ' ').toUpperCase(); }
 $('wpNext').addEventListener('click', () => post('/api/wallpaper/next').then(() => toast('Next wallpaper')));
 $('wpUpload').addEventListener('change', async e => {
   for (const f of e.target.files) {
     toast('Uploading ' + f.name + '…');
-    try { await post('/api/wallpaper', await shrink(f), 'application/octet-stream'); } catch (err) { toast('Upload failed: ' + err.message); }
+    const tag = $('wpTag').value;
+    try { await post('/api/wallpaper' + (tag ? '?tag=' + encodeURIComponent(tag) : ''), await shrink(f), 'application/octet-stream'); } catch (err) { toast('Upload failed: ' + err.message); }
   }
   e.target.value = ''; toast('Wallpapers added'); load();
 });
@@ -403,9 +421,14 @@ function renderSports() {
   const fav = $('favTeams'); fav.replaceChildren();
   if (!cfg.sports.favoriteTeams.length) fav.append(h('span', { class: 'muted' }, 'None yet. Pick below.'));
   cfg.sports.favoriteTeams.forEach(t => fav.append(h('button', { class: 'on', on: { click: () => { cfg.sports.favoriteTeams = cfg.sports.favoriteTeams.filter(x => x !== t); renderSports(); save(); } } }, t.replace(':', ' ').toUpperCase() + ' ✕')));
+  const so = $('spotOrder'); so.replaceChildren();
+  const order = cfg.sports.spotlightOrder || [];
+  order.forEach((t, i) => so.append(h('div', { class: 'row' },
+    h('span', { class: 'grow' }, (i + 1) + '. ' + tagName(t)),
+    i > 0 ? h('button', { class: 'small', on: { click: () => { const o = [...order]; [o[i - 1], o[i]] = [o[i], o[i - 1]]; cfg.sports.spotlightOrder = o; renderSports(); save(); } } }, '↑') : '')));
   const sel = $('teamLeague');
   if (!sel.options.length) {
-    S.leagues.forEach(l => sel.append(h('option', { value: l.key }, l.label)));
+    S.leagues.filter(l => l.teams !== false).forEach(l => sel.append(h('option', { value: l.key }, l.label)));
     sel.addEventListener('change', loadTeams);
     loadTeams();
   } else renderTeams();

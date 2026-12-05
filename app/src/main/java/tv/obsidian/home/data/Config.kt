@@ -33,6 +33,10 @@ data class CleanConfig(
     val showNowPlaying: Boolean = true,
     val startInClean: Boolean = true,
     val keepAwake: Boolean = false,
+    /** A different quote every day, top center. */
+    val showQuote: Boolean = true,
+    /** When music is playing in the background, clean mode becomes a spinning record. */
+    val vinylWhenPlaying: Boolean = true,
 )
 
 @Serializable
@@ -40,6 +44,11 @@ data class WallpaperConfig(
     val rotateMinutes: Int = 10,
     /** 0 = full brightness, 1 = black. */
     val dim: Float = 0.35f,
+    val blackAndWhite: Boolean = true,
+    /** Pick photos for whatever is live or about to start (Purdue tonight, UFC card...). */
+    val gameDay: Boolean = true,
+    /** Use the sports photos that come with the app, not only your uploads. */
+    val builtIn: Boolean = true,
 )
 
 @Serializable
@@ -50,6 +59,8 @@ data class SportsConfig(
     val leagues: List<String> = listOf("nfl", "nba", "mlb", "nhl", "ncaaf"),
     /** "league:ABBR", e.g. "nfl:CHI". */
     val favoriteTeams: List<String> = emptyList(),
+    /** Who wins when two things are live (or starting) at once. Tags like "ncaab:PUR", "ufc", "golf". */
+    val spotlightOrder: List<String> = listOf("ncaab:PUR", "ncaaf:PUR", "ufc", "nfl:CHI", "mlb:CHC", "golf"),
 )
 
 @Serializable
@@ -81,11 +92,27 @@ data class Config(
     val use24h: Boolean = false,
     val sports: SportsConfig = SportsConfig(),
     val cinema: CinemaConfig = CinemaConfig(),
-    val musicApp: String = "com.apple.android.music",
+    val musicApp: String = "com.spotify.tv.android",
     val homeHijack: Boolean = true,
     val amazonLaunchers: List<String> = listOf("com.amazon.tv.launcher"),
     val replaceScreensaver: Boolean = true,
-)
+) {
+    /** Brings an older saved config up to date. */
+    fun migrated(): Config {
+        var c = this
+        if (c.version < 2) {
+            // 1.0.4: golf, UFC and college hoops; Purdue, Bears and Cubs as followed teams; Spotify for music.
+            val leagues = (c.sports.leagues + listOf("ncaab", "golf", "ufc")).distinct()
+            val favs = (c.sports.favoriteTeams + listOf("ncaab:PUR", "ncaaf:PUR", "nfl:CHI", "mlb:CHC")).distinct()
+            c = c.copy(
+                version = 2,
+                sports = c.sports.copy(leagues = leagues, favoriteTeams = favs),
+                musicApp = if (c.musicApp == "com.apple.android.music") "com.spotify.tv.android" else c.musicApp,
+            )
+        }
+        return c
+    }
+}
 
 @Serializable
 data class LibraryItem(

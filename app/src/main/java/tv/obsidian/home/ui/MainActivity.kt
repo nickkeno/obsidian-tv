@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
                     AnimatedContent(ui.clean, transitionSpec = { fadeIn(tween(450)) togetherWith fadeOut(tween(450)) }, label = "clean") { clean ->
                         if (clean) CleanScreen() else HomeShell(ui)
                     }
+                    ui.player?.let { mode -> if (!ui.clean) NowPlayingScreen(mode) }
                 }
             }
         }
@@ -52,6 +53,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    ui.player != null -> ui.player = null
                     ui.dialog != null -> ui.dialog = null
                     ui.tab != Tab.HOME -> { ui.tab = Tab.HOME; ui.homeEpoch++ }
                     App.config.value.clean.enabled -> ui.clean = true
@@ -66,7 +68,7 @@ class MainActivity : ComponentActivity() {
                     delay(1000)
                     val c = App.config.value.clean
                     val idleMs = SystemClock.uptimeMillis() - ui.lastInput
-                    if (!ui.clean && c.enabled && c.idleSeconds > 0 && ui.dialog == null && idleMs > c.idleSeconds * 1000L) ui.clean = true
+                    if (!ui.clean && ui.player == null && c.enabled && c.idleSeconds > 0 && ui.dialog == null && idleMs > c.idleSeconds * 1000L) ui.clean = true
                 }
             }
         }
@@ -97,6 +99,17 @@ class MainActivity : ComponentActivity() {
         if (!passThrough) {
             if (event.action == KeyEvent.ACTION_UP && event.keyCode == swallowUp) {
                 swallowUp = -1
+                return true
+            }
+            val mode = ui.player
+            if (mode != null && !ui.clean && event.keyCode != KeyEvent.KEYCODE_BACK) {
+                // Remote controls the music while the record player is open.
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> App.nowPlaying.playPause()
+                    KeyEvent.KEYCODE_DPAD_LEFT -> App.nowPlaying.previous()
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> App.nowPlaying.next()
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> ui.player = if (mode == PlayerMode.VINYL) PlayerMode.LYRICS else PlayerMode.VINYL
+                }
                 return true
             }
             if (ui.clean && event.action == KeyEvent.ACTION_DOWN) {

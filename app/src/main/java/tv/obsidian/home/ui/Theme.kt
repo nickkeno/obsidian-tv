@@ -7,7 +7,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import tv.obsidian.home.R
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.darkColorScheme
@@ -21,13 +25,21 @@ object Obs {
     val Text = Color(0xFFF3F2F8)
     val Dim = Color(0xB3E6E4EE)
     val Faint = Color(0x73E6E4EE)
-    val Accent = Color(0xFF9B8CFF)
+    /** Old gold: reads well on black-and-white photos. */
+    val Accent = Color(0xFFCFB991)
     val Accent2 = Color(0xFF5EE6D0)
     val Live = Color(0xFFFF4D5E)
     val Good = Color(0xFF5BE38C)
     val Warn = Color(0xFFFFC857)
 
-    val Huge = TextStyle(fontSize = 150.sp, fontWeight = FontWeight.Thin, color = Text, letterSpacing = (-4).sp)
+    /** Big Shoulders Display (SIL Open Font License). */
+    val ClockFont = FontFamily(Font(R.font.clock_light, FontWeight.Light), Font(R.font.clock_semibold, FontWeight.SemiBold))
+    /** Playfair Display Italic (SIL Open Font License). */
+    val QuoteFont = FontFamily(Font(R.font.quote_italic, FontWeight.Normal, FontStyle.Italic))
+
+    val Huge = TextStyle(fontSize = 330.sp, fontFamily = ClockFont, fontWeight = FontWeight.Light, color = Text, lineHeight = 300.sp)
+    val Date = TextStyle(fontSize = 38.sp, fontFamily = ClockFont, fontWeight = FontWeight.SemiBold, color = Text, letterSpacing = 2.sp)
+    val Quote = TextStyle(fontSize = 30.sp, fontFamily = QuoteFont, fontStyle = FontStyle.Italic, color = Text)
     val H1 = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Light, color = Text)
     val H2 = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Medium, color = Text)
     val H3 = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Text)
