@@ -39,6 +39,7 @@ import tv.obsidian.home.data.Weather
 import tv.obsidian.home.ui.Backdrop
 import tv.obsidian.home.ui.CleanScreen
 import tv.obsidian.home.ui.HomeShell
+import tv.obsidian.home.ui.HeroArt
 import tv.obsidian.home.ui.ObsidianTheme
 import tv.obsidian.home.ui.Tab
 import tv.obsidian.home.ui.UiModel
@@ -127,7 +128,7 @@ class ScreensTest {
             recs = titles.mapIndexed { i, (t, ty) -> Title(i + 1, ty, t, "202${i % 5}", overview = "A sample overview for $t.", rating = 8.0 + i * 0.1, because = "Stranger Things", services = listOf(listOf("Netflix", "Hulu", "Max")[i % 3])) },
         ))
         App.library.replace(Library(listOf(
-            LibraryItem("tmdb:tv:1", "Stranger Things", "tv", 1, source = "netflix", count = 34),
+            LibraryItem("tmdb:tv:1", "Stranger Things", "tv", 1, year = "2016", source = "netflix", count = 34, overview = "When a young boy vanishes, a small town uncovers a mystery involving secret experiments, terrifying supernatural forces and one strange little girl."),
             LibraryItem("tmdb:tv:2", "Wednesday", "tv", 2, source = "netflix", count = 8),
             LibraryItem("tmdb:movie:3", "Glass Onion", "movie", 3, source = "netflix"),
         )))
@@ -147,6 +148,7 @@ class ScreensTest {
         val scope = rememberCoroutineScope()
         val ui = androidx.compose.runtime.remember { UiModel(scope).apply { clean = false; this.tab = tab; focus?.let { focusApp(it) } } }
         Backdrop(tint = null, extraDim = 0.25f)
+        if (ui.tab == Tab.HOME) HeroArt(ui.heroArt)
         HomeShell(ui)
     }
 

@@ -103,7 +103,7 @@ private fun ClockScreen(cfg: Config) {
 data class StripInfo(val label: String, val title: String, val sub: String, val live: Boolean = false, val gold: Boolean = false)
 
 @Composable
-private fun StripTile(s: StripInfo, modifier: Modifier) {
+fun StripTile(s: StripInfo, modifier: Modifier) {
     Glass(modifier, RoundedCornerShape(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (s.live) { LiveDot(); Spacer(Modifier.width(8.dp)) }
@@ -155,7 +155,7 @@ private fun opponent(sp: Spotlight): String {
 
 private fun last(name: String) = name.trim().substringAfterLast(' ')
 
-private fun spotTile(sp: Spotlight, now: Long, use24: Boolean): StripInfo {
+fun spotTile(sp: Spotlight, now: Long, use24: Boolean): StripInfo {
     val who = sp.tags.firstOrNull()?.let { tagLabel(it) } ?: "Up next"
     val g = sp.game
     if (g != null) {

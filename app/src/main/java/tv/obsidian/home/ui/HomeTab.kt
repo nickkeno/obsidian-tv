@@ -36,8 +36,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import coil3.compose.AsyncImage
 import tv.obsidian.home.App
+import tv.obsidian.home.data.CinemaRepo
 import tv.obsidian.home.data.Config
+import tv.obsidian.home.data.LibraryItem
+import tv.obsidian.home.data.Title
 import tv.obsidian.home.data.HomeLayout
 
 /** One thing in the dock: an app, a folder, or a built-in shortcut. */
@@ -88,9 +104,9 @@ private fun Entry(ui: UiModel, e: DockEntry, cfg: Config, width: Dp, modifier: M
                 onFocus = { if (it) ui.focusApp(e.pkg) },
                 showLabel = showLabel,
             )
-            is DockEntry.FolderE -> FolderTile(e.name, e.apps, width, shape, onClick = { ui.dialog = Dialog.OpenFolder(e.id) }, onLongClick = { ui.dialog = Dialog.OpenFolder(e.id) }, onFocus = { if (it) { ui.focusedPkg = null; ui.tint = null } })
+            is DockEntry.FolderE -> FolderTile(e.name, e.apps, width, shape, onClick = { ui.dialog = Dialog.OpenFolder(e.id) }, onLongClick = { ui.dialog = Dialog.OpenFolder(e.id) }, onFocus = { if (it) ui.clearFocus() })
             DockEntry.AmazonHome -> Column(Modifier.width(width), horizontalAlignment = Alignment.CenterHorizontally) {
-                Tile({ App.system.openAmazonHome() }, Modifier.width(width).height(width * 9 / 16), shape = shape, onFocus = { if (it) { ui.focusedPkg = null; ui.tint = null } }) {
+                Tile({ App.system.openAmazonHome() }, Modifier.width(width).height(width * 9 / 16), shape = shape, onFocus = { if (it) ui.clearFocus() }) {
                     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         T("⌂", Obs.H1.copy(fontSize = 30.sp))
                         T("Inputs & Amazon", Obs.Small.copy(color = Obs.Text))
@@ -104,35 +120,139 @@ private fun Entry(ui: UiModel, e: DockEntry, cfg: Config, width: Dp, modifier: M
 
 private fun focusedLabel(ui: UiModel) = ui.focusedPkg?.let { App.apps.labelFor(it) } ?: ""
 
+/** What the top of the home page says about whatever is focused. */
+data class HeroInfo(val label: String, val title: String, val meta: String = "", val body: String = "", val art: String? = null, val live: Boolean = false)
+
+private fun metaOf(t: Title) = listOfNotNull(
+    t.year, if (t.type == "tv") "Series" else if (t.type == "movie") "Movie" else null, if (t.rating > 0) "★ %.1f".format(t.rating) else null,
+).joinToString("  ·  ")
+
+/** Where to watch it: the first of your services that carries it, else wherever it streams, else Netflix for Netflix imports. */
+private fun whereOf(t: Title, item: LibraryItem?, mine: List<String>): String? =
+    t.services.firstOrNull { s -> mine.any { CinemaRepo.sameService(it, s) } } ?: t.services.firstOrNull() ?: if (item?.source == "netflix") "Netflix" else null
+
+private fun appLabelMatches(t: Title, item: LibraryItem?, label: String) =
+    t.services.any { CinemaRepo.sameService(it, label) } || (item?.source == "netflix" && CinemaRepo.sameService("Netflix", label))
+
+/**
+ * The home page: a big preview on top that follows focus (the art fills the screen), your apps, then
+ * what you've been watching. Game-day and now-playing chips sit on the right.
+ */
 @Composable
 private fun DockLayout(ui: UiModel, cfg: Config, entries: List<DockEntry>, first: FocusRequester) {
     val np by App.nowPlaying.state.collectAsState()
     val sports by App.sports.state.collectAsState()
-    val games = remember(sports, cfg.sports) { App.sports.headline(3) }
-    val width = (210 * cfg.tileScale).dp
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.weight(1f).fillMaxWidth()) {
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Bottom) {
-                T(focusedLabel(ui).ifEmpty { "Welcome home" }, Obs.H1.copy(fontSize = 64.sp))
-                Spacer(Modifier.height(18.dp))
-                np?.let { NowPlayingCard(it, Modifier.width(560.dp), controls = false) }
-                Spacer(Modifier.height(24.dp))
+    val lib by App.library.state.collectAsState()
+    val cinema by App.cinema.state.collectAsState()
+    val now = rememberNow() / 60_000 * 60_000
+    val mine = cfg.cinema.services
+    // Recently watched with art; fall back to picks when there's no library yet.
+    val recent = remember(lib) {
+        lib.items.sortedByDescending { it.lastWatched }.mapNotNull { i -> i.toTitle()?.let { it to i } }.take(15)
+    }
+    val row: List<Pair<Title, LibraryItem?>> = remember(recent, cinema.recs) { recent.ifEmpty { cinema.recs.take(15).map { it to null } } }
+    val rowLabel = if (recent.isNotEmpty()) "Continue watching" else "Picked for you"
+    val spots = remember(sports, cfg.sports, now) { App.sports.spotlights(now) }
+
+    val hero: HeroInfo = remember(ui.focusedPkg, ui.focusedTitle, recent, cinema.recs, np, spots, now) {
+        val t = ui.focusedTitle
+        val pkg = ui.focusedPkg
+        when {
+            t != null -> {
+                val item = recent.firstOrNull { it.first.key == t.key }?.second
+                val where = whereOf(t, item, mine)
+                HeroInfo(if (item != null) (where?.let { "Continue on $it" } ?: "Watched recently") else (where?.let { "Streaming on $it" } ?: "Picked for you"), t.title, metaOf(t), t.overview, t.backdropLarge)
             }
-            if (games.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    games.forEach { ScoreCard(it, favorite = it.hasTeam(cfg.sports.favoriteTeams), use24 = cfg.use24h) }
+            pkg != null -> {
+                val label = App.apps.labelFor(pkg)
+                val n = np
+                val hit = recent.firstOrNull { (t, i) -> appLabelMatches(t, i, label) }
+                val rec = if (hit == null) cinema.recs.firstOrNull { appLabelMatches(it, null, label) } else null
+                when {
+                    hit != null -> HeroInfo("Continue on $label", hit.first.title, metaOf(hit.first), hit.first.overview, hit.first.backdropLarge)
+                    rec != null -> HeroInfo("For you on $label", rec.title, metaOf(rec), rec.overview, rec.backdropLarge)
+                    n != null && n.pkg == pkg -> HeroInfo("Now playing on $label", n.title, n.artist)
+                    pkg in setOf("com.espn.gtv", "com.espn.score_center", "com.espn.androidtv") && spots.isNotEmpty() ->
+                        spotTile(spots.first(), now, cfg.use24h).let { HeroInfo(it.label, it.title, it.sub, live = it.live) }
+                    else -> HeroInfo("", label)
                 }
+            }
+            else -> spots.firstOrNull()?.let { sp -> spotTile(sp, now, cfg.use24h).let { HeroInfo(it.label, it.title, it.sub, live = it.live) } }
+                ?: np?.let { HeroInfo("Now playing", it.title, it.artist) }
+                ?: HeroInfo(dateText(now), "Welcome home")
+        }
+    }
+    // Let the art settle for a beat so flicking across the row doesn't strobe backdrops.
+    LaunchedEffect(hero.art) { delay(if (hero.art == null) 150 else 280); ui.heroArt = hero.art }
+    DisposableEffect(Unit) { onDispose { ui.heroArt = null } }
+
+    val width = (250 * cfg.tileScale).dp
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            AnimatedContent(hero, transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(160)) }, contentKey = { it.title + it.label }, label = "heroText",
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp, bottom = 10.dp)) { h ->
+                Column(Modifier.width(1080.dp)) {
+                    if (h.label.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (h.live) { LiveDot(); Spacer(Modifier.width(10.dp)) }
+                        T(h.label.uppercase(), Obs.Label.copy(fontSize = 19.sp, color = Obs.Accent, letterSpacing = 3.sp))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    T(h.title, Obs.H1.copy(fontSize = 86.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-2).sp, lineHeight = 90.sp), maxLines = 2)
+                    if (h.meta.isNotEmpty()) { Spacer(Modifier.height(10.dp)); T(h.meta, Obs.H3.copy(fontSize = 26.sp, color = Obs.Text)) }
+                    if (h.body.isNotEmpty()) { Spacer(Modifier.height(10.dp)); T(h.body, Obs.Body.copy(fontSize = 22.sp, lineHeight = 31.sp, color = Obs.Dim), Modifier.width(900.dp), maxLines = 3) }
+                }
+            }
+            // Game-day and music chips, out of the way on the right.
+            val chips = remember(spots, np, now, hero) {
+                val out = mutableListOf<StripInfo>()
+                spots.take(2).map { spotTile(it, now, cfg.use24h) }.filter { it.title != hero.title }.forEach { out += it }
+                np?.takeIf { it.title != hero.title }?.let { out += StripInfo("♫ Now playing", it.title, it.artist) }
+                out.take(2)
+            }
+            if (chips.isNotEmpty()) Column(Modifier.align(Alignment.BottomEnd).padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                chips.forEach { StripTile(it, Modifier.width(380.dp)) }
             }
         }
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(22.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 18.dp),
         ) {
             itemsIndexed(entries, key = { _, e -> e.key }) { i, e ->
-                Entry(ui, e, cfg, width, if (i == 0) Modifier.focusRequester(first) else Modifier)
+                Entry(ui, e, cfg, width, if (i == 0) Modifier.focusRequester(first) else Modifier, showLabel = false)
             }
         }
-        Spacer(Modifier.height(10.dp))
+        if (row.isNotEmpty()) {
+            T(rowLabel.uppercase(), Obs.Label.copy(fontSize = 17.sp, letterSpacing = 3.sp), Modifier.padding(start = 12.dp, top = 4.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 30.dp),
+            ) {
+                items(row, key = { it.first.key }) { (t, item) -> WatchCard(ui, t, item, whereOf(t, item, mine)) }
+            }
+        } else Spacer(Modifier.height(30.dp))
+    }
+}
+
+/** A wide card with the title's backdrop. OK opens it in the app that has it; hold OK for details. */
+@Composable
+private fun WatchCard(ui: UiModel, t: Title, item: LibraryItem?, where: String?) {
+    val details = { ui.dialog = Dialog.TitleInfo(t, inLibrary = item != null) }
+    val open = {
+        val apps = App.cinema.appsFor(t).ifEmpty {
+            if (where != null) App.apps.apps.value.filter { CinemaRepo.sameService(where, it.label) }.map { it.pkg } else emptyList()
+        }
+        if (apps.isNotEmpty()) ui.launch(apps.first()) else details()
+    }
+    Tile(open, Modifier.width(340.dp).height(191.dp), onLongClick = details, shape = RoundedCornerShape(16.dp), focusedScale = 1.1f, onFocus = { if (it) ui.focusTitle(t) }) {
+        Box(Modifier.fillMaxSize()) {
+            val art = t.backdropUrl ?: t.posterUrl
+            if (art != null) AsyncImage(art, t.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000)), startY = 60f)))
+            if (where != null) Box(Modifier.align(Alignment.TopStart).padding(10.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xCC000000))) {
+                T(where, Obs.Small.copy(color = Obs.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold), Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+            }
+            T(t.title, Obs.H3.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White), Modifier.align(Alignment.BottomStart).padding(16.dp))
+        }
     }
 }
 
@@ -165,8 +285,8 @@ private fun SidebarLayout(ui: UiModel, cfg: Config, entries: List<DockEntry>, fi
                 val m = if (i == 0) Modifier.focusRequester(first) else Modifier
                 when (e) {
                     is DockEntry.AppE -> SidebarRow(App.apps.labelFor(e.pkg), e.pkg, m, { ui.launch(e.pkg) }, { ui.dialog = Dialog.AppMenu(e.pkg) }) { if (it) ui.focusApp(e.pkg) }
-                    is DockEntry.FolderE -> SidebarRow("📁 ${e.name}", null, m, { ui.dialog = Dialog.OpenFolder(e.id) }, { ui.dialog = Dialog.OpenFolder(e.id) }) { if (it) { ui.focusedPkg = null; ui.tint = null } }
-                    DockEntry.AmazonHome -> SidebarRow("⌂ Inputs & Amazon home", null, m, { App.system.openAmazonHome() }, {}) { if (it) { ui.focusedPkg = null; ui.tint = null } }
+                    is DockEntry.FolderE -> SidebarRow("📁 ${e.name}", null, m, { ui.dialog = Dialog.OpenFolder(e.id) }, { ui.dialog = Dialog.OpenFolder(e.id) }) { if (it) ui.clearFocus() }
+                    DockEntry.AmazonHome -> SidebarRow("⌂ Inputs & Amazon home", null, m, { App.system.openAmazonHome() }, {}) { if (it) ui.clearFocus() }
                 }
             }
         }

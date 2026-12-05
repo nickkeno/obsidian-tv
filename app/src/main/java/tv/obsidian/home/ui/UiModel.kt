@@ -31,6 +31,8 @@ class UiModel(private val scope: CoroutineScope) {
     var focusedPkg by mutableStateOf<String?>(null)
     var dialog by mutableStateOf<Dialog?>(null)
     var focusedTitle by mutableStateOf<Title?>(null)
+    /** Full-screen art behind the home page (a backdrop for whatever's focused), null = the photo. */
+    var heroArt by mutableStateOf<String?>(null)
     /** Full-screen now playing (vinyl / lyrics), opened from the Music tab. */
     var player by mutableStateOf<PlayerMode?>(null)
     /** Bumped whenever the home page should grab focus again. */
@@ -48,7 +50,17 @@ class UiModel(private val scope: CoroutineScope) {
 
     fun focusApp(pkg: String) {
         focusedPkg = pkg
-        scope.launch { tint = App.apps.color(pkg)?.let { Color(it) } }
+        focusedTitle = null
+    }
+
+    fun focusTitle(t: Title) {
+        focusedTitle = t
+        focusedPkg = null
+    }
+
+    fun clearFocus() {
+        focusedPkg = null
+        focusedTitle = null
     }
 
     fun launch(pkg: String) {

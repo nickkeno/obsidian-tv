@@ -113,6 +113,10 @@ data class Config(
                 musicApp = if (c.musicApp == "com.apple.android.music") "com.spotify.tv.android" else c.musicApp,
             )
         }
+        if (c.version < 3) {
+            // 1.0.6: the new big-preview home page is the dock layout, so land everyone on it once.
+            c = c.copy(version = 3, layout = HomeLayout.DOCK)
+        }
         return c
     }
 }
@@ -130,7 +134,14 @@ data class LibraryItem(
     val lastWatched: Long = System.currentTimeMillis(),
     val count: Int = 1,
     val lookedUp: Boolean = false,
-)
+    /** Filled in for recently watched titles so the home page can show their art and where they stream. */
+    val backdrop: String? = null,
+    val overview: String = "",
+    val services: List<String> = emptyList(),
+    val detailed: Boolean = false,
+) {
+    fun toTitle() = tmdbId?.let { Title(it, type, title, year, poster, backdrop, overview, services = services) }
+}
 
 @Serializable
 data class Library(val items: List<LibraryItem> = emptyList())

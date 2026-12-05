@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize()) {
                     Backdrop(tint = null, extraDim = if (ui.clean) 0f else 0.25f)
                     if (!ui.clean && ui.tab == Tab.CINEMA) CinemaHero(ui.focusedTitle)
+                    if (!ui.clean && ui.tab == Tab.HOME) HeroArt(ui.heroArt)
                     AnimatedContent(ui.clean, transitionSpec = { fadeIn(tween(450)) togetherWith fadeOut(tween(450)) }, label = "clean") { clean ->
                         if (clean) CleanScreen() else HomeShell(ui)
                     }

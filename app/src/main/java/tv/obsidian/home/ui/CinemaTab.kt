@@ -54,8 +54,12 @@ private val POSTER = 200.dp
 
 /** Full-screen art for the focused title, behind the Cinema tab. */
 @Composable
-fun CinemaHero(t: Title?) {
-    Crossfade(t?.backdropLarge, animationSpec = tween(600), label = "hero") { url ->
+fun CinemaHero(t: Title?) = HeroArt(t?.backdropLarge)
+
+/** A full-screen backdrop that crossfades as focus moves, shaded so text on the left stays readable. */
+@Composable
+fun HeroArt(art: String?) {
+    Crossfade(art, animationSpec = tween(700), label = "hero") { url ->
         if (url != null) AsyncImage(
             url, null,
             Modifier.fillMaxSize().drawWithContent {

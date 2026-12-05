@@ -91,15 +91,16 @@ class CinemaRepo(private val ctx: Context) {
         val cache = runCatching { json.decodeFromString(CinemaCache.serializer(), cacheFile.readText()) }.getOrNull()
         if (cache != null) _state.value = _state.value.copy(recs = cache.recs, trending = cache.trending)
         refreshRecent()
+        App.scope.launch { runCatching { enrichRecent() } }
         App.scope.launch {
             // Rebuild when the key, services or library change (debounced so a big import only triggers once).
             App.library.state.map { lib -> lib.items.filter { it.tmdbId != null }.map { it.key }.hashCode() + App.config.value.cinema.hashCode() }
                 .distinctUntilChanged()
                 .debounce(4_000)
-                .collect { if (hasKey) rebuild(force = false) }
+                .collect { if (hasKey) { enrichRecent(); rebuild(force = false) } }
         }
         App.scope.launch {
-            App.config.state.map { it.cinema }.distinctUntilChanged().collect { if (hasKey) { lookupLibrary(); rebuild(force = true) } }
+            App.config.state.map { it.cinema }.distinctUntilChanged().collect { if (hasKey) { lookupLibrary(); enrichRecent(); rebuild(force = true) } }
         }
         App.scope.launch {
             while (true) {
@@ -241,6 +242,7 @@ class CinemaRepo(private val ctx: Context) {
             val existing = lib.items.firstOrNull { it.key == t.key || (it.tmdbId == null && it.title.equals(t.title, true)) }
             val item = LibraryItem(
                 key = t.key, title = t.title, type = t.type, tmdbId = t.tmdbId, poster = t.poster, year = t.year,
+                backdrop = t.backdrop ?: existing?.backdrop, overview = t.overview.ifBlank { existing?.overview.orEmpty() }, services = t.services.ifEmpty { existing?.services.orEmpty() },
                 source = existing?.source ?: source, lastWatched = System.currentTimeMillis(), count = (existing?.count ?: 0) + 1, lookedUp = true,
             )
             lib.copy(items = listOf(item) + lib.items.filter { it !== existing })
@@ -289,6 +291,32 @@ class CinemaRepo(private val ctx: Context) {
                     else if (match == null) it.copy(lookedUp = true)
                     else it.copy(key = match.key, tmdbId = match.tmdbId, type = match.type, poster = match.poster, year = match.year, lookedUp = true)
                 }.distinctBy { it.key })
+            }
+            delay(120)
+        }
+        enrichRecent()
+    }
+
+    /** Art, overview and where-it-streams for the most recently watched titles (the home page's Continue watching row). */
+    suspend fun enrichRecent(count: Int = 15) {
+        if (!hasKey) return
+        val todo = App.library.value.items.filter { it.tmdbId != null && (it.type == "movie" || it.type == "tv") }
+            .sortedByDescending { it.lastWatched }.take(count).filter { !it.detailed }
+        for (item in todo) {
+            val o = runCatching { tmdb("${item.type}/${item.tmdbId}") }.getOrNull() ?: continue
+            val t = item.toTitle() ?: continue
+            val services = providers(t)
+            App.library.update { lib ->
+                lib.copy(items = lib.items.map {
+                    if (it.key != item.key) it
+                    else it.copy(
+                        backdrop = o.optString("backdrop_path").takeIf { b -> b.isNotBlank() && b != "null" } ?: it.backdrop,
+                        poster = it.poster ?: o.optString("poster_path").takeIf { b -> b.isNotBlank() && b != "null" },
+                        overview = o.optString("overview").ifBlank { it.overview },
+                        services = services,
+                        detailed = true,
+                    )
+                })
             }
             delay(120)
         }

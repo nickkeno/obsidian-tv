@@ -178,7 +178,7 @@ class ParsersTest {
     fun configMigration() {
         val old = Config(version = 1, musicApp = "com.apple.android.music")
         val m = old.migrated()
-        assertEquals(2, m.version)
+        assertEquals(3, m.version)
         assertTrue(m.sports.leagues.containsAll(listOf("golf", "ufc", "ncaab")))
         assertTrue(m.sports.favoriteTeams.containsAll(listOf("ncaab:PUR", "ncaaf:PUR", "nfl:CHI", "mlb:CHC")))
         assertEquals("com.spotify.tv.android", m.musicApp)

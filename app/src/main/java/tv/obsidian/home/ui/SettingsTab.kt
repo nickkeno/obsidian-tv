@@ -129,7 +129,7 @@ fun SettingsTab(ui: UiModel) {
             item { Setting("Built-in sports photos", onOff(cfg.wallpaper.builtIn)) { App.config.update { it.copy(wallpaper = it.wallpaper.copy(builtIn = !it.wallpaper.builtIn)) }; scope.launch { App.wallpapers.next() } } }
 
             item { Group("Home & apps") }
-            item { Setting("Home layout", cfg.layout.name.lowercase().replaceFirstChar { it.uppercase() }) { App.config.update { it.copy(layout = tv.obsidian.home.data.HomeLayout.entries[(it.layout.ordinal + 1) % tv.obsidian.home.data.HomeLayout.entries.size]) } } }
+            item { Setting("Home layout", when (cfg.layout) { tv.obsidian.home.data.HomeLayout.DOCK -> "Big preview"; tv.obsidian.home.data.HomeLayout.GRID -> "App grid"; else -> "Sidebar" }) { App.config.update { it.copy(layout = tv.obsidian.home.data.HomeLayout.entries[(it.layout.ordinal + 1) % tv.obsidian.home.data.HomeLayout.entries.size]) } } }
             item { Setting("Tile size", "${(cfg.tileScale * 100).toInt()}%") { App.config.update { c -> c.copy(tileScale = SCALE_STEPS[(SCALE_STEPS.indexOfFirst { kotlin.math.abs(it - c.tileScale) < 0.01f } + 1) % SCALE_STEPS.size]) } } }
             item { Setting("Tile shape", cfg.tileShape.name.lowercase().replaceFirstChar { it.uppercase() }) { App.config.update { it.copy(tileShape = TileShape.entries[(it.tileShape.ordinal + 1) % TileShape.entries.size]) } } }
             item { Setting("Clock", if (cfg.use24h) "24-hour" else "12-hour") { App.config.update { it.copy(use24h = !it.use24h) } } }
