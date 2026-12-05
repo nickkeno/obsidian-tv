@@ -10,6 +10,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.json.JSONArray
+import tv.obsidian.home.data.Spotify
 import org.json.JSONObject
 import tv.obsidian.home.App
 import tv.obsidian.home.BuildConfig
@@ -100,6 +101,15 @@ class CompanionServer(private val ctx: Context) : NanoHTTPD(PORT) {
             path == "/api/teams" -> {
                 val teams = runBlocking { SportsRepo.teams(q("league")) }
                 ok(JSONArray(teams.map { JSONObject().put("league", it.league).put("abbr", it.abbr).put("name", it.name).put("logo", it.logo ?: "") }))
+            }
+            path == "/api/playlists/add" && post -> {
+                val pl = runBlocking { Spotify.resolve(bodyText(s).ifBlank { q("url") }) }
+                App.config.update { c -> c.copy(playlists = listOf(pl) + c.playlists.filterNot { it.id == pl.id }) }
+                ok(JSONObject().put("name", pl.name))
+            }
+            path == "/api/playlists/remove" && post -> {
+                App.config.update { c -> c.copy(playlists = c.playlists.filterNot { it.id == q("id") }) }
+                ok(JSONObject().put("ok", true))
             }
             path == "/api/tmdb/search" -> {
                 require(App.cinema.hasKey) { "Add your TMDB key first." }

@@ -41,7 +41,8 @@ class MainActivity : ComponentActivity() {
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
                 Box(Modifier.fillMaxSize()) {
-                    Backdrop(tint = if (ui.clean) null else ui.tint, extraDim = if (ui.clean) 0f else 0.18f)
+                    Backdrop(tint = null, extraDim = if (ui.clean) 0f else 0.25f)
+                    if (!ui.clean && ui.tab == Tab.CINEMA) CinemaHero(ui.focusedTitle)
                     AnimatedContent(ui.clean, transitionSpec = { fadeIn(tween(450)) togetherWith fadeOut(tween(450)) }, label = "clean") { clean ->
                         if (clean) CleanScreen() else HomeShell(ui)
                     }

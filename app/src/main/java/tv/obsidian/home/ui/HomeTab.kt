@@ -113,7 +113,6 @@ private fun DockLayout(ui: UiModel, cfg: Config, entries: List<DockEntry>, first
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.weight(1f).fillMaxWidth()) {
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Bottom) {
-                Label(cfg.homeName)
                 T(focusedLabel(ui).ifEmpty { "Welcome home" }, Obs.H1.copy(fontSize = 64.sp))
                 Spacer(Modifier.height(18.dp))
                 np?.let { NowPlayingCard(it, Modifier.width(560.dp), controls = false) }
@@ -179,7 +178,7 @@ private fun SidebarLayout(ui: UiModel, cfg: Config, entries: List<DockEntry>, fi
                 if (bmp != null) Image(bmp.asImageBitmap(), null, Modifier.width(520.dp).height(292.dp), contentScale = ContentScale.Fit)
                 Spacer(Modifier.height(16.dp))
                 T(App.apps.labelFor(pkg), Obs.H1.copy(fontSize = 54.sp))
-            } else T(cfg.homeName, Obs.H1.copy(fontSize = 54.sp))
+            } else T(dateText(System.currentTimeMillis()), Obs.H1.copy(fontSize = 54.sp))
             Spacer(Modifier.height(20.dp))
             np?.let { NowPlayingCard(it, Modifier.width(560.dp), controls = false) }
         }

@@ -42,7 +42,6 @@ import kotlinx.coroutines.withContext
 import tv.obsidian.home.App
 import tv.obsidian.home.BuildConfig
 import tv.obsidian.home.data.BUILT_IN_PHOTOS
-import tv.obsidian.home.data.HomeLayout
 import tv.obsidian.home.data.TileShape
 import tv.obsidian.home.system.AdbStatus
 
@@ -62,23 +61,39 @@ fun SettingsTab(ui: UiModel) {
 
     Row(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(8.dp, 8.dp, 24.dp, 48.dp)) {
-            item { Label("Setup") }
-            item {
-                Setting(
-                    if (busy) "Setting up… watch for \"Allow USB debugging?\" (up to a minute)" else "Set up everything",
-                    if (status.allGood) "All set ✓" else "Grants Home button, Now Playing and usage access over ADB",
-                    highlight = !status.allGood,
-                ) {
-                    if (!busy) scope.launch {
-                        busy = true
-                        val report = runCatching { App.system.setupAll() }.getOrElse { listOf("Failed: ${it.message}") }
-                        busy = false
-                        ui.dialog = Dialog.Report("Setup", report)
+            val up = App.updater.state.value
+            if (up.available) item { UpdateRow(ui) }
+            item { Group("Setup") }
+            if (status.allGood && !busy) {
+                item { Setting("Everything's set up", "✓", good = true) { App.system.refreshStatus() } }
+            } else {
+                item {
+                    Setting(
+                        if (busy) "Setting up… watch for \"Allow USB debugging?\"" else "Finish setup",
+                        if (busy) "Up to a minute" else "Grants Home button, Now Playing and usage access",
+                        highlight = true,
+                    ) {
+                        if (!busy) scope.launch {
+                            busy = true
+                            val report = runCatching { App.system.setupAll() }.getOrElse { listOf("Failed: ${it.message}") }
+                            busy = false
+                            ui.dialog = Dialog.Report("Setup", report)
+                        }
                     }
+                }
+                if (!status.nowPlaying) item { Setting("Now Playing access", "Missing") { App.system.refreshStatus() } }
+                if (!status.usage) item { Setting("Usage access", "Missing") { App.system.refreshStatus() } }
+                if (!status.writeSecure) item {
+                    Setting("ADB connection", when (val a = adb) {
+                        is AdbStatus.Connected -> "Connected ✓"
+                        is AdbStatus.Connecting -> "Trying… accept the pop-up"
+                        is AdbStatus.Failed -> a.message
+                        AdbStatus.Unknown -> "Press to test"
+                    }) { scope.launch { App.adb.test(); App.system.refreshStatus() } }
                 }
             }
             item {
-                Setting("Home button opens Obsidian", onOff(cfg.homeHijack && status.homeButton) + if (cfg.homeHijack && !status.homeButton) "  (needs setup)" else "") {
+                Setting("Home button opens Obsidian", onOff(cfg.homeHijack && status.homeButton) + if (cfg.homeHijack && !status.homeButton) " (needs setup)" else "") {
                     scope.launch {
                         val on = !(cfg.homeHijack && status.homeButton)
                         App.config.update { it.copy(homeHijack = on) }
@@ -87,7 +102,7 @@ fun SettingsTab(ui: UiModel) {
                 }
             }
             item {
-                Setting("Screensaver", if (status.screensaver) "Obsidian clean mode" else "Amazon's") {
+                Setting("Screensaver", if (status.screensaver) "Obsidian" else "Amazon's") {
                     scope.launch {
                         val on = !status.screensaver
                         App.config.update { it.copy(replaceScreensaver = on) }
@@ -95,61 +110,37 @@ fun SettingsTab(ui: UiModel) {
                     }
                 }
             }
-            item { Setting("Now Playing access", check(status.nowPlaying)) { App.system.refreshStatus() } }
-            item { Setting("Usage access (Jump back in)", check(status.usage)) { App.system.refreshStatus() } }
-            item {
-                Setting("ADB connection", when (val a = adb) {
-                    is AdbStatus.Connected -> "Connected ✓ (${a.host})"
-                    is AdbStatus.Connecting -> "Trying ${a.host}… accept \"Allow USB debugging?\" if it pops up"
-                    is AdbStatus.Failed -> if (status.writeSecure) "Not needed: the laptop setup already did this ✓" else a.message
-                    AdbStatus.Unknown -> "Not tested (press to test)"
-                }) { scope.launch { App.adb.test(); App.system.refreshStatus() } }
-            }
 
-            item { Spacer(Modifier.height(10.dp)); Label("Look") }
-            item { Setting("Home layout", cfg.layout.name.lowercase().replaceFirstChar { it.uppercase() }) { App.config.update { it.copy(layout = HomeLayout.entries[(it.layout.ordinal + 1) % HomeLayout.entries.size]) } } }
+            item { Group("Clean screen") }
+            item { Setting("Clean screen", onOff(cfg.clean.enabled)) { App.config.update { it.copy(clean = it.clean.copy(enabled = !it.clean.enabled)) } } }
+            item { Setting("Comes back after", if (cfg.clean.idleSeconds == 0) "Never" else if (cfg.clean.idleSeconds < 60) "${cfg.clean.idleSeconds} sec" else "${cfg.clean.idleSeconds / 60} min") { App.config.update { it.copy(clean = it.clean.copy(idleSeconds = cycle(it.clean.idleSeconds, IDLE_STEPS))) } } }
+            item { Setting("Start on the clean screen", onOff(cfg.clean.startInClean)) { App.config.update { it.copy(clean = it.clean.copy(startInClean = !it.clean.startInClean)) } } }
+            item { Setting("Scores", onOff(cfg.clean.showScores)) { App.config.update { it.copy(clean = it.clean.copy(showScores = !it.clean.showScores)) } } }
+            item { Setting("Weather", onOff(cfg.clean.showWeather)) { App.config.update { it.copy(clean = it.clean.copy(showWeather = !it.clean.showWeather)) } } }
+            item { Setting("Daily quote", onOff(cfg.clean.showQuote)) { App.config.update { it.copy(clean = it.clean.copy(showQuote = !it.clean.showQuote)) } } }
+            item { Setting("Record player when music plays", onOff(cfg.clean.vinylWhenPlaying)) { App.config.update { it.copy(clean = it.clean.copy(vinylWhenPlaying = !it.clean.vinylWhenPlaying)) } } }
+            item { Setting("Keep the screen awake", onOff(cfg.clean.keepAwake)) { App.config.update { it.copy(clean = it.clean.copy(keepAwake = !it.clean.keepAwake)) } } }
+            item { Setting("Preview it", "▶") { ui.clean = true } }
+
+            item { Group("Photos") }
+            item { Setting("Next photo", "${App.wallpapers.files().size + if (cfg.wallpaper.builtIn) BUILT_IN_PHOTOS.size else 0} photos") { scope.launch { App.wallpapers.next() } } }
+            item { Setting("Follow what's live", onOff(cfg.wallpaper.gameDay)) { App.config.update { it.copy(wallpaper = it.wallpaper.copy(gameDay = !it.wallpaper.gameDay)) }; scope.launch { App.wallpapers.next() } } }
+            item { Setting("Black & white", onOff(cfg.wallpaper.blackAndWhite)) { App.config.update { it.copy(wallpaper = it.wallpaper.copy(blackAndWhite = !it.wallpaper.blackAndWhite)) } } }
+            item { Setting("Built-in sports photos", onOff(cfg.wallpaper.builtIn)) { App.config.update { it.copy(wallpaper = it.wallpaper.copy(builtIn = !it.wallpaper.builtIn)) }; scope.launch { App.wallpapers.next() } } }
+
+            item { Group("Home & apps") }
+            item { Setting("Home layout", cfg.layout.name.lowercase().replaceFirstChar { it.uppercase() }) { App.config.update { it.copy(layout = tv.obsidian.home.data.HomeLayout.entries[(it.layout.ordinal + 1) % tv.obsidian.home.data.HomeLayout.entries.size]) } } }
             item { Setting("Tile size", "${(cfg.tileScale * 100).toInt()}%") { App.config.update { c -> c.copy(tileScale = SCALE_STEPS[(SCALE_STEPS.indexOfFirst { kotlin.math.abs(it - c.tileScale) < 0.01f } + 1) % SCALE_STEPS.size]) } } }
             item { Setting("Tile shape", cfg.tileShape.name.lowercase().replaceFirstChar { it.uppercase() }) { App.config.update { it.copy(tileShape = TileShape.entries[(it.tileShape.ordinal + 1) % TileShape.entries.size]) } } }
-            item { Setting("Next photo", "${App.wallpapers.files().size} of yours + ${if (cfg.wallpaper.builtIn) BUILT_IN_PHOTOS.size else 0} sports photos • add more from your phone") { scope.launch { App.wallpapers.next() } } }
-            item { Setting("Game-day photos", if (cfg.wallpaper.gameDay) "On: photos follow what's live or starting soon" else "Off: just rotate") { App.config.update { it.copy(wallpaper = it.wallpaper.copy(gameDay = !it.wallpaper.gameDay)) }; scope.launch { App.wallpapers.next() } } }
-            item { Setting("Black & white photos", onOff(cfg.wallpaper.blackAndWhite)) { App.config.update { it.copy(wallpaper = it.wallpaper.copy(blackAndWhite = !it.wallpaper.blackAndWhite)) } } }
-            item { Setting("Built-in sports photos", onOff(cfg.wallpaper.builtIn)) { App.config.update { it.copy(wallpaper = it.wallpaper.copy(builtIn = !it.wallpaper.builtIn)) }; scope.launch { App.wallpapers.next() } } }
             item { Setting("Clock", if (cfg.use24h) "24-hour" else "12-hour") { App.config.update { it.copy(use24h = !it.use24h) } } }
             item { Setting("Temperature", if (cfg.fahrenheit) "°F" else "°C") { App.config.update { it.copy(fahrenheit = !it.fahrenheit) } } }
 
-            item { Spacer(Modifier.height(10.dp)); Label("Clean mode") }
-            item { Setting("Clean mode", onOff(cfg.clean.enabled)) { App.config.update { it.copy(clean = it.clean.copy(enabled = !it.clean.enabled)) } } }
-            item { Setting("Go back to clean mode after", if (cfg.clean.idleSeconds == 0) "Never" else if (cfg.clean.idleSeconds < 60) "${cfg.clean.idleSeconds} seconds" else "${cfg.clean.idleSeconds / 60} min") { App.config.update { it.copy(clean = it.clean.copy(idleSeconds = cycle(it.clean.idleSeconds, IDLE_STEPS))) } } }
-            item { Setting("Start in clean mode", onOff(cfg.clean.startInClean)) { App.config.update { it.copy(clean = it.clean.copy(startInClean = !it.clean.startInClean)) } } }
-            item { Setting("Show scores", onOff(cfg.clean.showScores)) { App.config.update { it.copy(clean = it.clean.copy(showScores = !it.clean.showScores)) } } }
-            item { Setting("Show weather", onOff(cfg.clean.showWeather)) { App.config.update { it.copy(clean = it.clean.copy(showWeather = !it.clean.showWeather)) } } }
-            item { Setting("Daily quote", onOff(cfg.clean.showQuote)) { App.config.update { it.copy(clean = it.clean.copy(showQuote = !it.clean.showQuote)) } } }
-            item { Setting("Record player when music plays", onOff(cfg.clean.vinylWhenPlaying)) { App.config.update { it.copy(clean = it.clean.copy(vinylWhenPlaying = !it.clean.vinylWhenPlaying)) } } }
-            item { Setting("Keep screen awake on clean mode", onOff(cfg.clean.keepAwake)) { App.config.update { it.copy(clean = it.clean.copy(keepAwake = !it.clean.keepAwake)) } } }
-            item { Setting("Preview clean mode", "") { ui.clean = true } }
-
-            item { Spacer(Modifier.height(10.dp)); Label("Clean up the TV") }
-            item { Setting("Remove Amazon bloat…", "Ads, tracking, auto-updates. All reversible.") { ui.dialog = Dialog.Debloat } }
-            item { Setting("Restore points…", "Save or roll back your setup, or undo everything") { ui.dialog = Dialog.Restore } }
-
-            item { Spacer(Modifier.height(10.dp)); Label("Shortcuts") }
-            item { Setting("Inputs & Amazon home", "HDMI inputs, Live TV. Press Home to come back.") { App.system.openAmazonHome() } }
-            item { Setting("Fire TV settings", "") { App.system.openFireSettings() } }
-            item {
-                val up by App.updater.state.collectAsState()
-                Setting(
-                    if (up.available) "Update to ${up.latest}" else "Check for updates",
-                    up.message ?: "Obsidian ${BuildConfig.VERSION_NAME}",
-                    highlight = up.available,
-                ) {
-                    if (!up.busy) scope.launch {
-                        if (up.available) {
-                            val r = App.updater.install()
-                            if (r != "Installed") ui.dialog = Dialog.Report("Update", listOf(r))
-                        } else App.updater.check()
-                    }
-                }
-            }
+            item { Group("TV") }
+            item { Setting("Inputs & Amazon home", "HDMI, Live TV") { App.system.openAmazonHome() } }
+            item { Setting("Fire TV settings", "›") { App.system.openFireSettings() } }
+            item { Setting("Remove Amazon bloat", "›") { ui.dialog = Dialog.Debloat } }
+            item { Setting("Restore points", "›") { ui.dialog = Dialog.Restore } }
+            if (!up.available) item { UpdateRow(ui) }
         }
         Spacer(Modifier.width(24.dp))
         PhonePanel()
@@ -157,15 +148,43 @@ fun SettingsTab(ui: UiModel) {
 }
 
 private fun onOff(b: Boolean) = if (b) "On" else "Off"
-private fun check(b: Boolean) = if (b) "Granted ✓" else "Not yet (run Set up everything)"
 
 @Composable
-private fun Setting(title: String, value: String, highlight: Boolean = false, onClick: () -> Unit) {
-    Tile(onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusedScale = 1.02f, idle = if (highlight) Obs.Accent.copy(alpha = 0.3f) else Obs.Glass) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(title, Obs.H3.copy(fontSize = 18.sp), Modifier.weight(1f))
+private fun Group(name: String) {
+    T(name, Obs.H2.copy(fontSize = 26.sp), Modifier.padding(top = 22.dp, bottom = 4.dp, start = 4.dp))
+}
+
+@Composable
+private fun UpdateRow(ui: UiModel) {
+    val up by App.updater.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    Setting(
+        if (up.available) "Update to ${up.latest}" else "Check for updates",
+        up.message ?: "Version ${BuildConfig.VERSION_NAME}",
+        highlight = up.available,
+    ) {
+        if (!up.busy) scope.launch {
+            if (up.available) {
+                val r = App.updater.install()
+                if (r != "Installed") ui.dialog = Dialog.Report("Update", listOf(r))
+            } else App.updater.check()
+        }
+    }
+}
+
+/** One row: the setting on the left, its value on the right. On/Off values are colored so they read at a glance. */
+@Composable
+private fun Setting(title: String, value: String, highlight: Boolean = false, good: Boolean = false, onClick: () -> Unit) {
+    Tile(onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), focusedScale = 1.02f, idle = if (highlight) Obs.Accent.copy(alpha = 0.3f) else Obs.Glass) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+            T(title, Obs.H3.copy(fontSize = 22.sp), Modifier.weight(1f))
             Spacer(Modifier.width(16.dp))
-            T(value, Obs.Body, Modifier.weight(1f), maxLines = 2)
+            val color = when {
+                good || value == "On" || value.endsWith("✓") -> Obs.Good
+                value == "Off" -> Obs.Faint
+                else -> Obs.Dim
+            }
+            T(value, Obs.Body.copy(fontSize = 20.sp, color = color, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.End), Modifier.weight(0.8f), maxLines = 2)
         }
     }
 }

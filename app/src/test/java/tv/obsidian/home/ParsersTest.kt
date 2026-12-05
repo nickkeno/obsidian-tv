@@ -184,4 +184,25 @@ class ParsersTest {
         assertEquals("com.spotify.tv.android", m.musicApp)
         assertEquals(m, m.migrated())
     }
+
+    @Test
+    fun teamSchedule() {
+        val body = javaClass.classLoader!!.getResource("sched_pur.json")!!.readText()
+        val now = java.time.Instant.parse("2026-12-05T12:00:00Z").toEpochMilli()
+        val c = tv.obsidian.home.data.SportsRepo.parseSchedule("ncaab:PUR", body, now)
+        assertEquals("PUR", c.abbr)
+        assertEquals("Purdue Boilermakers", c.name)
+        assertTrue(c.record!!.isNotBlank())
+        assertEquals("ISU", c.next!!.opp)
+        assertEquals("ESPN", c.next!!.tv)
+        assertTrue(c.last!!.start < now && c.last!!.won != null && c.last!!.us != null)
+    }
+
+    @Test
+    fun spotifyLinks() {
+        assertEquals("playlist" to "37i9dQZF1DXcBWIGoYBM5M", tv.obsidian.home.data.Spotify.parse("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc123"))
+        assertEquals("album" to "4aawyAB9vmqN3uQ7FjRGTy", tv.obsidian.home.data.Spotify.parse("https://open.spotify.com/intl-de/album/4aawyAB9vmqN3uQ7FjRGTy"))
+        assertEquals("playlist" to "37i9dQZF1DXcBWIGoYBM5M", tv.obsidian.home.data.Spotify.parse("spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"))
+        assertEquals(null, tv.obsidian.home.data.Spotify.parse("https://example.com/nope"))
+    }
 }

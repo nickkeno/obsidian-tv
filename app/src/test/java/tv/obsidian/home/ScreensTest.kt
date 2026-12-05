@@ -111,6 +111,14 @@ class ScreensTest {
             home = nba[1].home.copy(abbr = "PUR", name = "Purdue"), away = nba[1].away.copy(abbr = "IU", name = "Indiana"))
         App.sports.setForPreview(SportsState(mapOf("nfl" to nfl, "nba" to nba, "ncaab" to listOf(pur)), now, golf, ufc.map { it.copy(start = now + 6 * 3_600_000L) }))
         App.wallpapers.setForPreview(App.wallpapers.previewBuiltIn("purdue_bb_1.jpg"))
+        App.sports.setTeamsForPreview(listOf(
+            SportsRepo.parseSchedule("ncaab:PUR", res("sched_pur.json")),
+            SportsRepo.parseSchedule("nfl:CHI", res("sched_chi.json")),
+        ))
+        App.config.update { it.copy(
+            playlists = listOf("Workout", "Sunday Morning", "Old School Hip Hop", "Road Trip", "Chill Vibes").mapIndexed { i, n -> tv.obsidian.home.data.Playlist("playlist", "id$i", n) },
+            recentSearches = listOf("Zach Bryan", "Drake", "Kendrick Lamar"),
+        ) }
         App.lyrics.seed("Norworth & Von Tilzer", "Take Me Out to the Ball Game", LyricsRepo.parseLrc(
             "[01:02.00]Take me out to the ball game,\n[01:06.00]Take me out with the crowd;\n[01:10.00]Buy me some peanuts and Cracker Jack,\n[01:16.00]I don't care if I never get back.\n[01:20.00]Let me root, root, root for the home team,\n[01:25.00]If they don't win, it's a shame."
         ))
@@ -138,7 +146,7 @@ class ScreensTest {
     private fun homeAt(tab: Tab, focus: String? = "com.netflix.ninja") {
         val scope = rememberCoroutineScope()
         val ui = androidx.compose.runtime.remember { UiModel(scope).apply { clean = false; this.tab = tab; focus?.let { focusApp(it) } } }
-        Backdrop(tint = ui.tint, extraDim = 0.18f)
+        Backdrop(tint = null, extraDim = 0.25f)
         HomeShell(ui)
     }
 

@@ -60,7 +60,39 @@ data class Game(
     fun hasTeam(favs: Collection<String>) = "$league:${home.abbr}" in favs || "$league:${away.abbr}" in favs
 }
 
-data class TeamOption(val league: String, val abbr: String, val name: String, val logo: String?)
+data class TeamOption(val league: String, val abbr: String, val name: String, val logo: String?, val id: String = "")
+
+/** One game from a team's schedule, seen from that team's side. */
+data class SchedGame(
+    val start: Long,
+    /** "pre", "in" or "post". */
+    val state: String,
+    val detail: String,
+    val home: Boolean,
+    val opp: String,
+    val oppName: String,
+    val oppLogo: String?,
+    val us: String?,
+    val them: String?,
+    val won: Boolean?,
+    val tv: String?,
+)
+
+/** A favorite team's page: record, standing, the last result and what's next. */
+data class TeamCard(
+    val key: String,
+    val league: String,
+    val abbr: String,
+    val name: String,
+    val logo: String?,
+    val color: String?,
+    val record: String?,
+    val standing: String?,
+    val last: SchedGame?,
+    val next: SchedGame?,
+    /** The rest of the upcoming games, a few of them. */
+    val upcoming: List<SchedGame>,
+)
 
 data class GolfLeader(val pos: String, val name: String, val short: String, val score: String)
 
@@ -107,11 +139,26 @@ class SportsRepo(private val ctx: Context) {
     private val _state = MutableStateFlow(SportsState())
     val state: StateFlow<SportsState> = _state
 
+    private val _teams = MutableStateFlow<List<TeamCard>>(emptyList())
+    /** Favorite teams' schedules, refreshed every 20 minutes or when favorites change. */
+    val teamCards: StateFlow<List<TeamCard>> = _teams
+    private val teamIds = mutableMapOf<String, Map<String, String>>()
+
     fun setForPreview(s: SportsState) { _state.value = s }
+    fun setTeamsForPreview(t: List<TeamCard>) { _teams.value = t }
 
     fun start() {
         App.scope.launch {
             App.config.state.map { it.sports.leagues }.distinctUntilChanged().collect { refresh() }
+        }
+        App.scope.launch {
+            App.config.state.map { it.sports.favoriteTeams }.distinctUntilChanged().collect { refreshTeams(it) }
+        }
+        App.scope.launch {
+            while (true) {
+                delay(20 * 60_000L)
+                refreshTeams(App.config.value.sports.favoriteTeams)
+            }
         }
         App.scope.launch {
             while (true) {
@@ -142,6 +189,27 @@ class SportsRepo(private val ctx: Context) {
             async { runCatching { parseUfc(Http.get(url(lg))) }.getOrDefault(old.ufc) }
         }
         _state.value = SportsState(teams.awaitAll().toMap(), System.currentTimeMillis(), golf?.await() ?: emptyList(), ufc?.await() ?: emptyList())
+    }
+
+    /** ESPN's schedule endpoint wants the numeric team id for college teams, so look it up from the teams list. */
+    private suspend fun teamId(leagueKey: String, abbr: String): String? {
+        val map = teamIds[leagueKey] ?: runCatching { teams(leagueKey).associate { it.abbr.uppercase() to it.id } }.getOrNull()?.also { teamIds[leagueKey] = it }
+        return map?.get(abbr.uppercase()) ?: abbr.lowercase()
+    }
+
+    suspend fun refreshTeams(favs: List<String>) = coroutineScope {
+        val old = _teams.value.associateBy { it.key }
+        val cards = favs.map { key ->
+            async {
+                val lg = league(key.substringBefore(':'))?.takeIf { it.kind == LeagueKind.TEAMS } ?: return@async null
+                val abbr = key.substringAfter(':')
+                runCatching {
+                    val id = teamId(lg.key, abbr) ?: return@runCatching null
+                    parseSchedule(key, Http.get("https://site.api.espn.com/apis/site/v2/sports/${lg.path}/teams/$id/schedule"))
+                }.getOrNull() ?: old[key]
+            }
+        }.awaitAll().filterNotNull()
+        _teams.value = cards
     }
 
     fun spotlights(now: Long = System.currentTimeMillis()): List<Spotlight> {
@@ -271,6 +339,57 @@ class SportsRepo(private val ctx: Context) {
             }
         }
 
+        fun parseSchedule(key: String, body: String, now: Long = System.currentTimeMillis()): TeamCard {
+            val o = JSONObject(body)
+            val t = o.getJSONObject("team")
+            val me = t.optString("abbreviation").uppercase()
+            val events = o.optJSONArray("events")
+            val games = (0 until (events?.length() ?: 0)).mapNotNull { i ->
+                runCatching {
+                    val e = events!!.getJSONObject(i)
+                    val c = e.getJSONArray("competitions").getJSONObject(0)
+                    val st = (c.optJSONObject("status") ?: e.getJSONObject("status")).getJSONObject("type")
+                    val cs = c.getJSONArray("competitors")
+                    val list = (0 until cs.length()).map { cs.getJSONObject(it) }
+                    val us = list.firstOrNull { it.getJSONObject("team").optString("abbreviation").uppercase() == me } ?: return@runCatching null
+                    val them = list.firstOrNull { it !== us } ?: return@runCatching null
+                    val tt = them.getJSONObject("team")
+                    fun score(x: JSONObject): String? = x.optJSONObject("score")?.optString("displayValue")?.takeIf { it.isNotBlank() }
+                        ?: x.optString("score").takeIf { it.isNotBlank() && !it.startsWith("{") }
+                    val state = st.optString("state", "pre")
+                    val bc = c.optJSONArray("broadcasts")
+                    SchedGame(
+                        start = parseTime(e.optString("date")),
+                        state = state,
+                        detail = st.optString("shortDetail"),
+                        home = us.optString("homeAway") == "home",
+                        opp = tt.optString("abbreviation"),
+                        oppName = tt.optString("shortDisplayName", tt.optString("displayName")),
+                        oppLogo = tt.optJSONArray("logos")?.optJSONObject(0)?.optString("href") ?: tt.optString("logo").takeIf { it.isNotBlank() },
+                        us = score(us),
+                        them = score(them),
+                        won = if (state == "post" && us.has("winner")) us.optBoolean("winner") else null,
+                        tv = bc?.optJSONObject(0)?.optJSONObject("media")?.optString("shortName")?.takeIf { it.isNotBlank() },
+                    )
+                }.getOrNull()
+            }.sortedBy { it.start }
+            val last = games.lastOrNull { it.state == "post" }
+            val ahead = games.filter { it.state != "post" && (it.state == "in" || it.start > now - 6 * 3600_000L) }
+            return TeamCard(
+                key = key,
+                league = key.substringBefore(':'),
+                abbr = me,
+                name = t.optString("displayName"),
+                logo = t.optString("logo").takeIf { it.isNotBlank() },
+                color = t.optString("color").takeIf { it.isNotBlank() },
+                record = t.optString("recordSummary").takeIf { it.isNotBlank() },
+                standing = t.optString("standingSummary").takeIf { it.isNotBlank() },
+                last = last,
+                next = ahead.firstOrNull(),
+                upcoming = ahead.drop(1).take(3),
+            )
+        }
+
         private fun parseTime(s: String): Long = try {
             // ESPN sends "2026-12-04T01:15Z" (no seconds).
             Instant.parse(if (s.length == 17) s.dropLast(1) + ":00Z" else s).toEpochMilli()
@@ -284,7 +403,7 @@ class SportsRepo(private val ctx: Context) {
             val arr = o.getJSONArray("sports").getJSONObject(0).getJSONArray("leagues").getJSONObject(0).getJSONArray("teams")
             return (0 until arr.length()).map { i ->
                 val t = arr.getJSONObject(i).getJSONObject("team")
-                TeamOption(leagueKey, t.getString("abbreviation"), t.optString("displayName"), t.optJSONArray("logos")?.optJSONObject(0)?.optString("href"))
+                TeamOption(leagueKey, t.getString("abbreviation"), t.optString("displayName"), t.optJSONArray("logos")?.optJSONObject(0)?.optString("href"), t.optString("id"))
             }.sortedBy { it.name }
         }
     }

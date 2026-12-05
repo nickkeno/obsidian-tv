@@ -141,6 +141,15 @@
     </div>
   </section>
 
+  <section id="music">
+    <div class="card">
+      <h2>Spotify playlists</h2>
+      <div class="muted">In Spotify on your phone, open a playlist, tap ⋯ ▸ Share ▸ Copy link, and paste it here. It shows up on the TV's Music tab with its cover. Albums and artists work too.</div>
+      <div class="row"><input id="plLink" class="grow" placeholder="https://open.spotify.com/playlist/…"><button id="plAdd" class="primary">Add</button></div>
+      <div id="plList"></div>
+    </div>
+  </section>
+
   <section id="cinema">
     <div class="card">
       <h2>TMDB key (for recommendations)</h2>
@@ -220,7 +229,7 @@
 const T = new URLSearchParams(location.search).get('t') || '';
 let S = null, cfg = null, teamCache = {};
 const SERVICES = ['Netflix','Amazon Prime Video','Hulu','Disney Plus','Max','Apple TV Plus','Peacock','Paramount Plus','YouTube','Tubi','Pluto TV','Crunchyroll','Starz','AMC Plus','ESPN Plus','Fubo','Sling TV','MGM Plus'];
-const TABS = [['home','Apps'],['look','Look'],['sports','Sports'],['cinema','Cinema'],['system','TV setup']];
+const TABS = [['home','Apps'],['look','Look'],['sports','Sports'],['music','Music'],['cinema','Cinema'],['system','TV setup']];
 
 function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -275,7 +284,23 @@ async function load() {
   }
 }
 
-function renderAll() { renderDock(); renderApps(); renderLook(); renderSports(); renderCinema(); renderSystem(); }
+function renderAll() { renderDock(); renderApps(); renderLook(); renderSports(); renderMusic(); renderCinema(); renderSystem(); }
+
+// ---------------------------------------------------------------- music
+function renderMusic() {
+  const list = $('plList'); list.innerHTML = '';
+  (cfg.playlists || []).forEach(p => list.append(h('div', { class: 'row' },
+    p.image ? h('img', { src: p.image, style: 'width:48px;height:48px;border-radius:8px;object-fit:cover' }) : '',
+    h('span', { class: 'grow' }, p.name + (p.type !== 'playlist' ? ' (' + p.type + ')' : '')),
+    h('button', { class: 'small', on: { click: async () => { await post('/api/playlists/remove?id=' + p.id); toast('Removed'); load(); } } }, '✕'))));
+  if (!(cfg.playlists || []).length) list.append(h('div', { class: 'muted' }, 'No playlists yet.'));
+}
+$('plAdd').addEventListener('click', async () => {
+  const v = $('plLink').value.trim(); if (!v) return;
+  toast('Looking it up…');
+  try { const r = await post('/api/playlists/add', v, 'text/plain'); $('plLink').value = ''; toast('Added ' + r.name); load(); }
+  catch (e) { toast(e.message); }
+});
 
 // ---------------------------------------------------------------- apps
 function move(list, i, d) { const j = i + d; if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j], list[i]]; }

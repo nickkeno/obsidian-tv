@@ -1,5 +1,6 @@
 package tv.obsidian.home.ui
 
+import androidx.compose.ui.graphics.drawscope.rotate as rotateBy
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -91,7 +92,7 @@ fun Tile(
             border = Border(BorderStroke(1.dp, Obs.Edge), shape = shape),
             focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = shape),
         ),
-        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(Obs.Accent.copy(alpha = 0.55f), 16.dp)),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(Color.White.copy(alpha = 0.35f), 20.dp)),
         content = content,
     )
 }
@@ -308,7 +309,7 @@ fun Pill(text: String, modifier: Modifier = Modifier, selected: Boolean = false,
         onClick, modifier, shape = RoundedCornerShape(50), focusedScale = 1.05f,
         idle = if (selected) Obs.Accent.copy(alpha = 0.35f) else Obs.Glass, onFocus = onFocus,
     ) {
-        T(text, Obs.H3.copy(fontSize = 16.sp), Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+        T(text, Obs.H3.copy(fontSize = 19.sp, fontWeight = FontWeight.Bold), Modifier.padding(horizontal = 22.dp, vertical = 11.dp))
     }
 }
 
@@ -316,7 +317,7 @@ fun Pill(text: String, modifier: Modifier = Modifier, selected: Boolean = false,
 fun PosterCard(title: String, posterUrl: String?, subtitle: String?, onClick: () -> Unit, onFocus: (Boolean) -> Unit = {}, badge: String? = null, width: Dp = 150.dp) {
     var focused by remember { mutableStateOf(false) }
     Column(Modifier.width(width)) {
-        Tile(onClick, Modifier.width(width).height(width * 1.5f), shape = RoundedCornerShape(12.dp), onFocus = { focused = it; onFocus(it) }) {
+        Tile(onClick, Modifier.width(width).height(width * 1.5f), shape = RoundedCornerShape(14.dp), focusedScale = 1.14f, onFocus = { focused = it; onFocus(it) }) {
             Box(Modifier.fillMaxSize()) {
                 if (posterUrl != null) AsyncImage(posterUrl, title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 else Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) { T(title, Obs.H3, maxLines = 4) }
@@ -328,7 +329,8 @@ fun PosterCard(title: String, posterUrl: String?, subtitle: String?, onClick: ()
             }
         }
         Spacer(Modifier.height(8.dp))
-        T(title, Obs.Small.copy(color = if (focused) Obs.Text else Obs.Dim, fontSize = 14.sp))
+        Spacer(Modifier.height(if (focused) 10.dp else 0.dp))
+        T(title, Obs.Small.copy(color = if (focused) Obs.Text else Obs.Dim, fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
         if (subtitle != null) T(subtitle, Obs.Small)
     }
 }
@@ -347,4 +349,19 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: String? 
 @Composable
 fun Hint(text: String, modifier: Modifier = Modifier) {
     Glass(modifier, RoundedCornerShape(14.dp)) { T(text, Obs.Body, maxLines = 4) }
+}
+
+/** Settings gear, drawn so it stays crisp at any size. */
+@Composable
+fun GearIcon(color: Color, size: Dp = 26.dp) {
+    androidx.compose.foundation.Canvas(Modifier.size(size)) {
+        val r = this.size.minDimension / 2
+        val c = center
+        for (i in 0 until 8) {
+            rotateBy(i * 45f, c) {
+                drawRoundRect(color, androidx.compose.ui.geometry.Offset(c.x - r * 0.17f, c.y - r * 0.98f), androidx.compose.ui.geometry.Size(r * 0.34f, r * 0.4f), androidx.compose.ui.geometry.CornerRadius(r * 0.08f))
+            }
+        }
+        drawCircle(color, r * 0.52f, c, style = androidx.compose.ui.graphics.drawscope.Stroke(r * 0.34f))
+    }
 }

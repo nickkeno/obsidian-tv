@@ -35,8 +35,11 @@ data class Title(
     val because: String? = null,
     /** Streaming services carrying it in your region (subscription tier). */
     val services: List<String> = emptyList(),
+    /** TMDB genre ids. */
+    val genres: List<Int> = emptyList(),
 ) {
     val posterUrl get() = poster?.let { "https://image.tmdb.org/t/p/w342$it" }
+    val backdropLarge get() = backdrop?.let { "https://image.tmdb.org/t/p/w1280$it" }
     val backdropUrl get() = backdrop?.let { "https://image.tmdb.org/t/p/w780$it" }
     val key get() = "tmdb:$type:$tmdbId"
 }
@@ -57,6 +60,20 @@ data class CinemaState(
     val recent: List<RecentApp> = emptyList(),
     val busy: Boolean = false,
     val message: String? = null,
+)
+
+/** The genre chips in Cinema and the TMDB genre ids (movie and TV) behind each. */
+val GENRES: List<Pair<String, Set<Int>>> = listOf(
+    "Action" to setOf(28, 12, 10759),
+    "Comedy" to setOf(35),
+    "Drama" to setOf(18),
+    "Crime" to setOf(80),
+    "Thriller" to setOf(53, 9648),
+    "Sci-Fi" to setOf(878, 14, 10765),
+    "Horror" to setOf(27),
+    "Animation" to setOf(16),
+    "Documentary" to setOf(99),
+    "Family" to setOf(10751, 10762),
 )
 
 class CinemaRepo(private val ctx: Context) {
@@ -149,6 +166,7 @@ class CinemaRepo(private val ctx: Context) {
             overview = o.optString("overview"),
             rating = o.optDouble("vote_average", 0.0),
             because = because,
+            genres = o.optJSONArray("genre_ids")?.let { a -> (0 until a.length()).map { a.optInt(it) } } ?: emptyList(),
         )
     }
 
@@ -170,10 +188,13 @@ class CinemaRepo(private val ctx: Context) {
         emptyList()
     }
 
-    suspend fun rebuild(force: Boolean) = lock.withLock {
+    /** New picks: samples different titles from your library and mixes up the order. */
+    fun refresh() = App.scope.launch { rebuild(force = true, shuffle = true) }
+
+    suspend fun rebuild(force: Boolean, shuffle: Boolean = false) = lock.withLock {
         if (!hasKey) return@withLock
         val lib = App.library.value.items.filter { it.tmdbId != null }.sortedByDescending { it.lastWatched }
-        val fingerprint = lib.map { it.key }.hashCode() + App.config.value.cinema.hashCode()
+        val fingerprint = lib.map { it.key }.hashCode() + App.config.value.cinema.hashCode() + 2 // +2: cache format with genres
         val old = runCatching { json.decodeFromString(CinemaCache.serializer(), cacheFile.readText()) }.getOrNull()
         if (!force && old != null && old.builtFrom == fingerprint && System.currentTimeMillis() - old.updated < 6 * 3600_000L) return@withLock
         _state.value = _state.value.copy(busy = true, message = null)
@@ -182,18 +203,20 @@ class CinemaRepo(private val ctx: Context) {
             val notInterested = App.config.value.cinema.notInterested.toSet()
             val score = HashMap<String, Double>()
             val byKey = HashMap<String, Title>()
-            lib.take(10).forEachIndexed { rank, item ->
+            val seeds = if (shuffle) (lib.take(6) + lib.drop(6).take(30).shuffled().take(4)).shuffled() else lib.take(10)
+            val page = if (shuffle) (1..2).random() else 1
+            seeds.forEachIndexed { rank, item ->
                 val type = item.type.takeIf { it == "movie" || it == "tv" } ?: return@forEachIndexed
-                val arr = runCatching { tmdb("$type/${item.tmdbId}/recommendations", "&page=1").optJSONArray("results") }.getOrNull() ?: return@forEachIndexed
+                val arr = runCatching { tmdb("$type/${item.tmdbId}/recommendations", "&page=$page").optJSONArray("results") }.getOrNull() ?: return@forEachIndexed
                 for (i in 0 until arr.length()) {
                     val t = parseTitle(arr.getJSONObject(i), type, because = item.title) ?: continue
                     if (t.tmdbId in owned || t.tmdbId in notInterested) continue
-                    val weight = (10 - rank) * (1.0 - i * 0.03) + t.rating / 4
+                    val weight = (10 - rank) * (1.0 - i * 0.03) + t.rating / 4 + if (shuffle) Math.random() * 4 else 0.0
                     score[t.key] = (score[t.key] ?: 0.0) + weight
                     byKey.putIfAbsent(t.key, t)
                 }
             }
-            val top = score.entries.sortedByDescending { it.value }.take(36).mapNotNull { byKey[it.key] }
+            val top = score.entries.sortedByDescending { it.value }.take(48).mapNotNull { byKey[it.key] }
             val mine = App.config.value.cinema.services
             val withProviders = top.map { it.copy(services = providers(it)) }
             val recs = if (mine.isEmpty()) withProviders else {
@@ -203,7 +226,7 @@ class CinemaRepo(private val ctx: Context) {
             val trendArr = tmdb("trending/all/week").optJSONArray("results")
             val trending = trendArr?.let { a -> (0 until a.length()).mapNotNull { parseTitle(a.getJSONObject(it)) } }
                 ?.filter { it.tmdbId !in owned }?.take(20)?.map { it.copy(services = providers(it)) } ?: emptyList()
-            val cache = CinemaCache(recs.take(30), trending, fingerprint, System.currentTimeMillis())
+            val cache = CinemaCache(recs.take(42), trending, fingerprint, System.currentTimeMillis())
             cacheFile.writeText(json.encodeToString(CinemaCache.serializer(), cache))
             _state.value = _state.value.copy(recs = cache.recs, trending = cache.trending, busy = false)
         } catch (e: Exception) {

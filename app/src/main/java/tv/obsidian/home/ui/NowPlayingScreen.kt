@@ -117,26 +117,50 @@ private fun paletteColor(b: Bitmap): Color {
 
 @Composable
 private fun VinylLayout(np: NowPlaying, lyrics: Lyrics?, pos: Long) {
-    Row(Modifier.fillMaxSize().padding(start = 110.dp, end = 100.dp), verticalAlignment = Alignment.CenterVertically) {
-        Record(np, Modifier.size(700.dp))
-        Spacer(Modifier.width(110.dp))
+    Row(Modifier.fillMaxSize().padding(start = 90.dp, end = 90.dp), verticalAlignment = Alignment.CenterVertically) {
+        Record(np, Modifier.size(660.dp))
+        Spacer(Modifier.width(90.dp))
         Column(Modifier.weight(1f)) {
             Label("Now playing · ${appName(np.pkg)}")
-            Spacer(Modifier.height(14.dp))
-            T(np.title, Obs.H1.copy(fontSize = 70.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 74.sp, letterSpacing = (-1.5).sp), maxLines = 2)
             Spacer(Modifier.height(10.dp))
-            T(listOf(np.artist, np.album).filter { it.isNotBlank() }.joinToString(" · "), Obs.H2.copy(fontSize = 32.sp, fontWeight = FontWeight.Light, color = Obs.Dim))
-            Spacer(Modifier.height(40.dp))
+            T(np.title, Obs.H1.copy(fontSize = 54.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 58.sp, letterSpacing = (-1).sp), maxLines = 2)
+            Spacer(Modifier.height(6.dp))
+            T(listOf(np.artist, np.album).filter { it.isNotBlank() }.joinToString(" · "), Obs.H2.copy(fontSize = 26.sp, fontWeight = FontWeight.Normal, color = Obs.Dim))
+            Spacer(Modifier.height(24.dp))
             Progress(pos, np.duration)
-            val lines = lyrics?.takeIf { it.synced }?.lines
-            if (lines != null) {
-                val i = lyrics.indexAt(pos)
-                Spacer(Modifier.height(40.dp))
-                T(lines.getOrNull(i)?.text?.let { "“$it”" } ?: "♪", Obs.Quote.copy(fontSize = 34.sp), maxLines = 2)
-                Spacer(Modifier.height(10.dp))
-                T(lines.getOrNull(i + 1)?.text ?: "", Obs.Quote.copy(fontSize = 26.sp, color = Obs.Faint), maxLines = 1)
-            }
+            Spacer(Modifier.height(30.dp))
+            LyricBlock(lyrics, pos)
         }
+    }
+}
+
+/** Seven lines around the one being sung, current line big and gold. Unsynced lyrics just show the start. */
+@Composable
+private fun LyricBlock(lyrics: Lyrics?, pos: Long) {
+    val lines = lyrics?.lines
+    if (lines.isNullOrEmpty()) {
+        T(if (lyrics == null) "Looking for lyrics…" else "No lyrics for this one", Obs.Body.copy(color = Obs.Faint))
+        return
+    }
+    if (!lyrics.synced) {
+        lines.take(7).forEach { T(it.text, Obs.H3.copy(fontSize = 26.sp, color = Obs.Dim), Modifier.padding(vertical = 4.dp)) }
+        return
+    }
+    val i = lyrics.indexAt(pos)
+    for (k in i - 2..i + 4) {
+        val cur = k == i
+        val d = kotlin.math.abs(k - i)
+        val text = lines.getOrNull(k)?.text ?: ""
+        T(
+            text,
+            Obs.H3.copy(
+                fontSize = if (cur) 36.sp else 27.sp,
+                fontWeight = if (cur) FontWeight.ExtraBold else FontWeight.SemiBold,
+                color = (if (cur) Obs.Accent else Obs.Text).copy(alpha = if (cur) 1f else (0.6f - d * 0.1f).coerceAtLeast(0.2f)),
+            ),
+            Modifier.padding(vertical = if (cur) 8.dp else 5.dp),
+            maxLines = 1,
+        )
     }
 }
 
@@ -163,11 +187,13 @@ private fun Record(np: NowPlaying, modifier: Modifier) {
     LaunchedEffect(np.playing) {
         while (np.playing) {
             angle.snapTo(angle.value % 360f)
-            angle.animateTo(angle.value + 360f, tween(1800, easing = LinearEasing))
+            angle.animateTo(angle.value + 360f, tween(7000, easing = LinearEasing))
         }
     }
-    // Swung off the record when paused, resting on the outer grooves while playing.
-    val arm by animateFloatAsState(if (np.playing) 12f else -22f, tween(900), label = "arm")
+    // Swung off the record when paused. While playing the stylus rides the grooves and creeps inward
+    // with the song, from about 0.85r at the start to about 0.7r at the end (the label ends at 0.62r).
+    val frac = if (np.duration > 0) (np.positionNow().toFloat() / np.duration).coerceIn(0f, 1f) else 0f
+    val arm by animateFloatAsState(if (np.playing) -2f + 6f * frac else -22f, tween(900), label = "arm")
     val art = remember(np.art) { np.art?.asImageBitmap() }
     BoxWithConstraints(modifier) {
         val d = maxWidth
@@ -176,7 +202,7 @@ private fun Record(np: NowPlaying, modifier: Modifier) {
             val c = Offset(size.width / 2, size.height / 2)
             drawCircle(Color(0x99000000), r * 1.02f, c + Offset(0f, r * 0.05f))
             drawCircle(Color(0xFF0C0C0C), r, c)
-            var gr = r * 0.36f
+            var gr = r * 0.64f
             var k = 0
             while (gr < r * 0.97f) {
                 drawCircle(if (k % 2 == 0) Color(0x14FFFFFF) else Color(0x08FFFFFF), gr, c, style = Stroke(1.2f))
@@ -189,7 +215,8 @@ private fun Record(np: NowPlaying, modifier: Modifier) {
             )
         }
         // Label: album art, spinning.
-        val label = d * 0.34f
+        // Big label so you can actually see the album art.
+        val label = d * 0.62f
         Box(Modifier.align(Alignment.Center).size(label).rotate(angle.value).clip(CircleShape).background(Brush.linearGradient(listOf(Obs.Accent, Color(0xFF3A2C14))))) {
             if (art != null) Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else T(np.title, Obs.H3.copy(textAlign = TextAlign.Center, color = Color.Black), Modifier.align(Alignment.Center).padding(20.dp), maxLines = 3)

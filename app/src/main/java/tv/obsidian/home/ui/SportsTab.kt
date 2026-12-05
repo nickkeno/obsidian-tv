@@ -30,10 +30,16 @@ import tv.obsidian.home.App
 import tv.obsidian.home.data.FightCard
 import tv.obsidian.home.data.GolfEvent
 import tv.obsidian.home.data.league
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import coil3.compose.AsyncImage
+import tv.obsidian.home.data.Game
+import tv.obsidian.home.data.SportsState
+import tv.obsidian.home.data.TeamCard
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 
@@ -43,56 +49,142 @@ private val ESPN_APPS = listOf("com.espn.gtv", "com.espn.score_center", "com.esp
 fun SportsTab(ui: UiModel) {
     val cfg by App.config.state.collectAsState()
     val sports by App.sports.state.collectAsState()
+    val cards by App.sports.teamCards.collectAsState()
     var sel by rememberSaveable { mutableStateOf("mine") }
-    val ctx = LocalContext.current
     val favs = cfg.sports.favoriteTeams
-    val games = remember(sports, sel, favs) {
-        val list = when (sel) {
-            "mine" -> sports.all.filter { it.hasTeam(favs) || it.live }
-            else -> sports.games[sel] ?: emptyList()
-        }
-        list.sortedWith(compareBy({ !it.live }, { !it.hasTeam(favs) }, { it.state == "post" }, { it.start }))
-    }
     Column(Modifier.fillMaxSize()) {
+        // Pills only switch on click, so moving across them doesn't flip the page under you.
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp, horizontal = 4.dp)) {
-            item { Pill("★ Your teams & live", selected = sel == "mine", onFocus = { if (it) sel = "mine" }) { sel = "mine" } }
+            item { Pill("★ Your teams & live", selected = sel == "mine") { sel = "mine" } }
             items(cfg.sports.leagues) { k ->
                 val live = when (k) {
                     "golf" -> sports.golf.count { it.live }
                     "ufc" -> sports.ufc.count { it.live }
                     else -> sports.games[k]?.count { it.live } ?: 0
                 }
-                Pill((league(k)?.label ?: k.uppercase()) + if (live > 0) "  • live" else "", selected = sel == k, onFocus = { if (it) sel = k }) { sel = k }
-            }
-            item {
-                // No free live data for college wrestling, so this just opens the app that streams it.
-                Pill("🤼 Wrestling ↗") { openWrestling(ctx) }
+                Pill((league(k)?.label ?: k.uppercase()) + if (live > 0) "  • live" else "", selected = sel == k) { sel = k }
             }
         }
-        if (sel == "golf") { GolfView(sports.golf); return@Column }
-        if (sel == "ufc") { UfcView(sports.ufc, cfg.use24h); return@Column }
-        Spacer(Modifier.height(12.dp))
-        Row {
-            T(if (sports.updated > 0) "Updated ${timeShort(sports.updated, cfg.use24h)}" else "Loading scores…", Obs.Small)
-            if (favs.isEmpty()) {
-                Spacer(Modifier.width(16.dp))
-                T("Pick your teams on your phone (Settings ▸ Phone setup)", Obs.Small)
+        when (sel) {
+            "mine" -> MineView(sports, cards, favs, cfg.use24h) { sel = it }
+            "golf" -> GolfView(sports.golf)
+            "ufc" -> UfcView(sports.ufc, cfg.use24h)
+            else -> LeagueView(sports, sel, favs, cfg.use24h)
+        }
+    }
+}
+
+private fun espnApp() = ESPN_APPS.firstOrNull { App.apps.find(it) != null }
+private fun openEspn() { espnApp()?.let { App.apps.launch(it) } }
+
+/** Everything worth knowing at a glance: what's live, your teams' last and next games, today's slate, golf and UFC. */
+@Composable
+private fun MineView(sports: SportsState, cards: List<TeamCard>, favs: List<String>, use24: Boolean, open: (String) -> Unit) {
+    val now = System.currentTimeMillis()
+    val live = remember(sports) { sports.all.filter { it.live }.sortedWith(compareBy({ !it.hasTeam(favs) }, { it.league })) }
+    val today = remember(sports, favs) {
+        val day = java.time.LocalDate.now()
+        sports.all.filter { g ->
+            !g.live && !g.hasTeam(favs) &&
+                java.time.Instant.ofEpochMilli(g.start).atZone(java.time.ZoneId.systemDefault()).toLocalDate() == day
+        }.sortedWith(compareBy({ it.state == "post" }, { it.start })).take(16)
+    }
+    val golf = sports.golf.firstOrNull { it.live } ?: sports.golf.firstOrNull()
+    val card = sports.ufc.firstOrNull { it.live } ?: sports.ufc.firstOrNull { it.state == "pre" }
+    LazyColumn(
+        verticalArrangement = Arrangement.spacedBy(26.dp),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 60.dp),
+    ) {
+        if (live.isNotEmpty() || golf?.live == true || card?.live == true) item {
+            SectionTitle("Live now", trailing = if (sports.updated > 0) "Updated ${timeShort(sports.updated, use24)}" else null)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)) {
+                items(live, key = { it.league + it.id }) { g -> GameTile(g, g.hasTeam(favs), use24) }
+                if (golf?.live == true) item { GolfTile(golf) { open("golf") } }
+                if (card?.live == true) item { UfcTile(card, use24) { open("ufc") } }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        if (games.isEmpty()) {
-            Hint(if (sel == "mine") "No live games and none for your teams today." else "No games today.", Modifier.width(600.dp))
-        } else {
-            val espn = ESPN_APPS.firstOrNull { App.apps.find(it) != null }
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(330.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 40.dp),
-            ) {
-                items(games, key = { it.league + it.id }) { g ->
-                    Tile({ espn?.let { App.apps.launch(it) } }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), focusedScale = 1.04f, idle = Obs.Glass, onFocus = { if (it) ui.tint = null }) {
-                        Box(Modifier.padding(18.dp)) { ScoreBody(g, favorite = g.hasTeam(favs), use24 = cfg.use24h) }
+        item {
+            SectionTitle("Your teams")
+            if (favs.isEmpty()) Hint("Pick your teams on your phone (Settings ▸ Phone setup).", Modifier.width(640.dp))
+            else if (cards.isEmpty()) Hint("Loading your teams…", Modifier.width(400.dp))
+            else LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)) {
+                items(cards, key = { it.key }) { c ->
+                    val liveGame = sports.games[c.league]?.firstOrNull { it.live && (it.home.abbr == c.abbr || it.away.abbr == c.abbr) }
+                    TeamTile(c, liveGame, use24, now)
+                }
+            }
+        }
+        // Whatever is live already sits up top, so only the rest goes here.
+        val restGolf = golf?.takeIf { !it.live }
+        val restCard = card?.takeIf { !it.live }
+        if (restGolf != null || restCard != null) item {
+            SectionTitle("Golf & fights")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)) {
+                if (restGolf != null) item { GolfTile(restGolf) { open("golf") } }
+                if (restCard != null) item { UfcTile(restCard, use24) { open("ufc") } }
+            }
+        }
+        if (today.isNotEmpty()) item {
+            SectionTitle("Today around the leagues", trailing = "${today.size} games")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)) {
+                items(today, key = { it.league + it.id }) { g -> GameTile(g, false, use24) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameTile(g: Game, favorite: Boolean, use24: Boolean) {
+    Tile({ openEspn() }, Modifier.width(360.dp), shape = RoundedCornerShape(18.dp), focusedScale = 1.06f) {
+        Box(Modifier.padding(20.dp)) { ScoreBody(g, favorite = favorite, use24 = use24) }
+    }
+}
+
+@Composable
+private fun TeamTile(c: TeamCard, liveGame: Game?, use24: Boolean, now: Long) {
+    val tint = c.color?.let { runCatching { Color(android.graphics.Color.parseColor("#$it")) }.getOrNull() } ?: Obs.Accent
+    Tile({ openEspn() }, Modifier.width(560.dp).height(330.dp), shape = RoundedCornerShape(22.dp), focusedScale = 1.05f) {
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(tint.copy(alpha = 0.45f), Color.Transparent)))) {
+            Column(Modifier.padding(24.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AsyncImage(c.logo, c.abbr, Modifier.size(78.dp))
+                    Spacer(Modifier.width(18.dp))
+                    Column(Modifier.weight(1f)) {
+                        T(c.name, Obs.H2.copy(fontSize = 30.sp))
+                        T(listOfNotNull(c.record, c.standing).joinToString("  ·  "), Obs.Body.copy(color = Obs.Text))
+                    }
+                    T(league(c.league)?.label ?: c.league.uppercase(), Obs.Label)
+                }
+                Spacer(Modifier.height(20.dp))
+                if (liveGame != null) {
+                    val us = if (liveGame.home.abbr == c.abbr) liveGame.home else liveGame.away
+                    val them = if (liveGame.home.abbr == c.abbr) liveGame.away else liveGame.home
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LiveDot(); Spacer(Modifier.width(10.dp))
+                        T("LIVE  ·  ${liveGame.detail}", Obs.Label.copy(color = Obs.Live))
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    T("${us.score ?: "0"} – ${them.score ?: "0"}  ${if (liveGame.home.abbr == c.abbr) "vs" else "at"} ${them.name}", Obs.H2.copy(fontSize = 34.sp))
+                } else {
+                    c.next?.let { n ->
+                        T("NEXT", Obs.Label.copy(color = Obs.Accent))
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            AsyncImage(n.oppLogo, n.opp, Modifier.size(34.dp))
+                            Spacer(Modifier.width(10.dp))
+                            T("${if (n.home) "vs" else "at"} ${n.oppName}", Obs.H3.copy(fontSize = 26.sp), Modifier.weight(1f, fill = false))
+                        }
+                        T(listOfNotNull(dayTime(n.start, use24, now), n.tv).joinToString("  ·  "), Obs.Body)
+                    } ?: T("No games scheduled", Obs.Body)
+                }
+                Spacer(Modifier.weight(1f))
+                c.last?.let { l ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        T("LAST", Obs.Label, Modifier.width(64.dp))
+                        val wl = when (l.won) { true -> "W"; false -> "L"; null -> "" }
+                        T(wl, Obs.H3.copy(color = if (l.won == true) Obs.Good else if (l.won == false) Obs.Live else Obs.Text, fontWeight = FontWeight.ExtraBold), Modifier.width(30.dp))
+                        T("${l.us ?: "-"}–${l.them ?: "-"}  ${if (l.home) "vs" else "at"} ${l.oppName}", Obs.Body.copy(color = Obs.Text), Modifier.weight(1f))
+                        T(java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(java.util.Date(l.start)), Obs.Small)
                     }
                 }
             }
@@ -100,10 +192,88 @@ fun SportsTab(ui: UiModel) {
     }
 }
 
-private fun openWrestling(ctx: Context) {
-    val flo = App.apps.apps.value.firstOrNull { it.label.contains("Flo", ignoreCase = true) }
-    if (flo != null) { App.apps.launch(flo.pkg); return }
-    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("amzn://apps/android?s=FloWrestling")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+/** "Tonight 8:00 PM", "Tomorrow 1:00 PM", "Sat Dec 13 · 7:30 PM". */
+private fun dayTime(ms: Long, use24: Boolean, now: Long): String {
+    val zone = java.time.ZoneId.systemDefault()
+    val d = java.time.Instant.ofEpochMilli(ms).atZone(zone)
+    val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val t = timeShort(ms, use24)
+    return when (d.toLocalDate()) {
+        today -> (if (d.hour >= 17) "Tonight " else "Today ") + t
+        today.plusDays(1) -> "Tomorrow $t"
+        else -> if (d.toLocalDate().isBefore(today.plusDays(7))) java.text.SimpleDateFormat("EEEE", java.util.Locale.getDefault()).format(java.util.Date(ms)) + " $t"
+        else java.text.SimpleDateFormat("EEE MMM d", java.util.Locale.getDefault()).format(java.util.Date(ms)) + "  ·  $t"
+    }
+}
+
+@Composable
+private fun GolfTile(e: GolfEvent, onClick: () -> Unit) {
+    Tile(onClick, Modifier.width(460.dp), shape = RoundedCornerShape(18.dp), focusedScale = 1.05f) {
+        Column(Modifier.padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (e.live) { LiveDot(); Spacer(Modifier.width(8.dp)) }
+                T("GOLF", Obs.Label.copy(color = Obs.Accent))
+                Spacer(Modifier.weight(1f))
+                T(e.detail, Obs.Small)
+            }
+            Spacer(Modifier.height(6.dp))
+            T(e.name, Obs.H3.copy(fontSize = 24.sp))
+            Spacer(Modifier.height(8.dp))
+            if (e.leaders.isEmpty() || e.state == "pre") T("Starts ${java.text.SimpleDateFormat("EEE MMM d", java.util.Locale.getDefault()).format(java.util.Date(e.start))}", Obs.Body)
+            else e.leaders.take(4).forEach { l ->
+                Row {
+                    T(l.pos, Obs.Body, Modifier.width(52.dp))
+                    T(l.name, Obs.Body.copy(color = Obs.Text), Modifier.weight(1f))
+                    T(l.score, Obs.Body.copy(color = if (l.score.startsWith("-")) Obs.Live else Obs.Text, fontWeight = FontWeight.Bold))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UfcTile(c: FightCard, use24: Boolean, onClick: () -> Unit) {
+    Tile(onClick, Modifier.width(460.dp), shape = RoundedCornerShape(18.dp), focusedScale = 1.05f) {
+        Column(Modifier.padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (c.live) { LiveDot(); Spacer(Modifier.width(8.dp)) }
+                T("UFC", Obs.Label.copy(color = Obs.Accent))
+                Spacer(Modifier.weight(1f))
+                T(if (c.state == "pre") dayTime(c.start, use24, System.currentTimeMillis()) else c.detail, Obs.Small)
+            }
+            Spacer(Modifier.height(6.dp))
+            T(c.name, Obs.H3.copy(fontSize = 24.sp))
+            c.main?.let { m ->
+                Spacer(Modifier.height(10.dp))
+                T("MAIN EVENT", Obs.Label)
+                T("${m.red}  vs  ${m.blue}", Obs.Body.copy(color = Obs.Text), maxLines = 2)
+            }
+            T("${c.fights.size} fights on the card", Obs.Small)
+        }
+    }
+}
+
+@Composable
+private fun LeagueView(sports: SportsState, key: String, favs: List<String>, use24: Boolean) {
+    val games = remember(sports, key, favs) {
+        (sports.games[key] ?: emptyList()).sortedWith(compareBy({ !it.live }, { !it.hasTeam(favs) }, { it.state == "post" }, { it.start }))
+    }
+    Spacer(Modifier.height(12.dp))
+    T(if (sports.updated > 0) "Updated ${timeShort(sports.updated, use24)}" else "Loading scores…", Obs.Small)
+    Spacer(Modifier.height(10.dp))
+    if (games.isEmpty()) { Hint("No games today.", Modifier.width(600.dp)); return }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(360.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 40.dp),
+    ) {
+        items(games, key = { it.league + it.id }) { g ->
+            Tile({ openEspn() }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), focusedScale = 1.04f) {
+                Box(Modifier.padding(18.dp)) { ScoreBody(g, favorite = g.hasTeam(favs), use24 = use24) }
+            }
+        }
+    }
 }
 
 @Composable

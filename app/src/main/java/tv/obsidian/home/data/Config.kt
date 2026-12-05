@@ -93,6 +93,9 @@ data class Config(
     val sports: SportsConfig = SportsConfig(),
     val cinema: CinemaConfig = CinemaConfig(),
     val musicApp: String = "com.spotify.tv.android",
+    /** Spotify playlists pinned on the Music tab, newest first. */
+    val playlists: List<Playlist> = emptyList(),
+    val recentSearches: List<String> = emptyList(),
     val homeHijack: Boolean = true,
     val amazonLaunchers: List<String> = listOf("com.amazon.tv.launcher"),
     val replaceScreensaver: Boolean = true,

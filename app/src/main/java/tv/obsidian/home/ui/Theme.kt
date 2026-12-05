@@ -24,7 +24,7 @@ object Obs {
     val Edge = Color(0x26FFFFFF)
     val Text = Color(0xFFF3F2F8)
     val Dim = Color(0xB3E6E4EE)
-    val Faint = Color(0x73E6E4EE)
+    val Faint = Color(0x99E6E4EE)
     /** Old gold: reads well on black-and-white photos. */
     val Accent = Color(0xFFCFB991)
     val Accent2 = Color(0xFF5EE6D0)
@@ -40,12 +40,13 @@ object Obs {
     val Huge = TextStyle(fontSize = 330.sp, fontFamily = ClockFont, fontWeight = FontWeight.Light, color = Text, lineHeight = 300.sp)
     val Date = TextStyle(fontSize = 38.sp, fontFamily = ClockFont, fontWeight = FontWeight.SemiBold, color = Text, letterSpacing = 2.sp)
     val Quote = TextStyle(fontSize = 30.sp, fontFamily = QuoteFont, fontStyle = FontStyle.Italic, color = Text)
-    val H1 = TextStyle(fontSize = 40.sp, fontWeight = FontWeight.Light, color = Text)
-    val H2 = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Medium, color = Text)
-    val H3 = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = Text)
-    val Body = TextStyle(fontSize = 16.sp, color = Dim)
-    val Small = TextStyle(fontSize = 13.sp, color = Faint)
-    val Label = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Faint, letterSpacing = 1.5.sp)
+    // Sized for a couch: bigger and heavier than phone UI.
+    val H1 = TextStyle(fontSize = 46.sp, fontWeight = FontWeight.Bold, color = Text)
+    val H2 = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Text)
+    val H3 = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Text)
+    val Body = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Medium, color = Dim)
+    val Small = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Faint)
+    val Label = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Faint, letterSpacing = 1.8.sp)
 }
 
 /** Lets every size in the app be written for a 1920x1080 screen, whatever density the TV reports. */
