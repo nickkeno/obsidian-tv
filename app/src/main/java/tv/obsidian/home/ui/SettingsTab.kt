@@ -140,6 +140,10 @@ fun SettingsTab(ui: UiModel) {
             item { Setting("Fire TV settings", "›") { App.system.openFireSettings() } }
             item { Setting("Remove Amazon bloat", "›") { ui.dialog = Dialog.Debloat } }
             item { Setting("Restore points", "›") { ui.dialog = Dialog.Restore } }
+            item {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                Setting("Spotify check", "›") { ui.dialog = Dialog.Report("Spotify check", tv.obsidian.home.data.Spotify.check(ctx)) }
+            }
             if (!up.available) item { UpdateRow(ui) }
         }
         Spacer(Modifier.width(24.dp))

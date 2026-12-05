@@ -113,6 +113,9 @@ class NowPlayingRepo(private val ctx: Context) {
         )
     }
 
+    /** The media session an app has open right now, if any (Spotify keeps one while it's running). */
+    fun controllerFor(pkg: String): MediaController? = controllers.firstOrNull { it.packageName == pkg }
+
     fun playPause() {
         val c = active ?: return
         if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play()
