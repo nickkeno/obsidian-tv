@@ -102,7 +102,16 @@ class SystemTools(private val ctx: Context) {
         val adb = App.adb
         if (!adb.test()) {
             refreshStatus(adbOk = false)
-            return listOf((adb.status.value as? AdbStatus.Failed)?.message ?: "Couldn't connect to ADB.")
+            // Fire OS 8.1 hangs up on ADB from the TV to itself. A one-time grant from a computer
+            // (README: "Setup from a laptop") gives WRITE_SECURE_SETTINGS, which covers the rest.
+            if (!canWriteSecure()) {
+                return listOf(
+                    "This TV blocks apps from using ADB on themselves.",
+                    "Do the one-time laptop setup (README: Setup from a laptop), then press Set up everything again.",
+                    (adb.status.value as? AdbStatus.Failed)?.message ?: "",
+                ).filter { it.isNotBlank() }
+            }
+            return setupWithoutAdb()
         }
         report += "Connected to ADB"
         adb.shell("pm grant $pkg android.permission.WRITE_SECURE_SETTINGS").let { report += if (it.isBlank()) "Settings permission granted" else "Settings permission: $it" }
@@ -125,6 +134,35 @@ class SystemTools(private val ctx: Context) {
         return report
     }
 
+    /** Everything that only needs WRITE_SECURE_SETTINGS (granted once from a laptop). */
+    private suspend fun setupWithoutAdb(): List<String> {
+        val report = mutableListOf("Using the laptop-granted permission (ADB from the TV itself is blocked)")
+        val cfg = App.config.value
+        if (cfg.homeHijack) { enableWatcher(true); report += "Home button takeover on" }
+        if (cfg.replaceScreensaver) { setScreensaver(true); report += "Screensaver replaced" }
+        enableListener()
+        App.nowPlaying.refresh()
+        App.cinema.refreshRecent()
+        val st = refreshStatus(adbOk = false)
+        report += if (st.nowPlaying) "Now Playing access on" else "Now Playing: couldn't switch on"
+        report += if (st.usage) "Usage access on" else "Usage access: missing (run the laptop commands again)"
+        if (!android.provider.Settings.canDrawOverlays(ctx)) report += "Open at boot: missing (run the laptop commands again)"
+        return report
+    }
+
+    /** Adds Obsidian's media listener to the secure setting Android reads notification listeners from. */
+    private fun enableListener() {
+        if (!canWriteSecure()) return
+        val key = "enabled_notification_listeners"
+        val parts = secure(key).orEmpty().split(':').filter { it.isNotBlank() }
+        if (listenerComponent in parts) return
+        try {
+            Settings.Secure.putString(cr, key, (parts + listenerComponent).joinToString(":"))
+        } catch (e: Exception) {
+            EventLog.add("listener: ${e.message}")
+        }
+    }
+
     /** Called at app start and boot: Fire OS sometimes switches accessibility services off after updates. */
     suspend fun selfHeal() {
         refreshStatus()
@@ -132,8 +170,9 @@ class SystemTools(private val ctx: Context) {
         val cfg = App.config.value
         if (cfg.homeHijack && !_status.value.homeButton) enableWatcher(true)
         if (cfg.replaceScreensaver && !_status.value.screensaver) setScreensaver(true)
+        if (!_status.value.nowPlaying) enableListener()
         // Installs from before 1.0.1 never got this; ADB was already allowed during their setup.
-        if (cfg.homeHijack && !android.provider.Settings.canDrawOverlays(ctx)) {
+        if (cfg.homeHijack && !android.provider.Settings.canDrawOverlays(ctx) && App.adb.status.value !is AdbStatus.Failed) {
             try {
                 App.adb.shell("appops set $pkg SYSTEM_ALERT_WINDOW allow")
                 EventLog.add("Granted open-at-boot permission")
