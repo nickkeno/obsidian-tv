@@ -46,17 +46,7 @@ class CompanionServer(private val ctx: Context) : NanoHTTPD(PORT) {
         if (!isAlive) start(SOCKET_READ_TIMEOUT, true)
     }
 
-    fun url(): String? = lanIp()?.let { "http://$it:$PORT/?t=$token" }
-
-    private fun lanIp(): String? = try {
-        NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback }
-            .sortedBy { if (it.name.startsWith("wlan") || it.name.startsWith("eth")) 0 else 1 }
-            .flatMap { it.inetAddresses.toList() }
-            .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }?.hostAddress
-    } catch (e: Exception) {
-        null
-    }
+    fun url(): String? = tv.obsidian.home.system.Net.lanIp()?.let { "http://$it:$PORT/?t=$token" }
 
     override fun serve(s: IHTTPSession): Response = try {
         route(s)

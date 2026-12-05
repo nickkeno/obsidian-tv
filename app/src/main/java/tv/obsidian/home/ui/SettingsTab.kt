@@ -64,7 +64,7 @@ fun SettingsTab(ui: UiModel) {
             item { Label("Setup") }
             item {
                 Setting(
-                    if (busy) "Setting up… accept the prompt on the TV if it appears" else "Set up everything",
+                    if (busy) "Setting up… watch for \"Allow USB debugging?\" (up to a minute)" else "Set up everything",
                     if (status.allGood) "All set ✓" else "Grants Home button, Now Playing and usage access over ADB",
                     highlight = !status.allGood,
                 ) {
@@ -98,8 +98,8 @@ fun SettingsTab(ui: UiModel) {
             item { Setting("Usage access (Jump back in)", check(status.usage)) { App.system.refreshStatus() } }
             item {
                 Setting("ADB connection", when (val a = adb) {
-                    AdbStatus.Connected -> "Connected ✓"
-                    AdbStatus.Connecting -> "Connecting…"
+                    is AdbStatus.Connected -> "Connected ✓ (${a.host})"
+                    is AdbStatus.Connecting -> "Trying ${a.host}… accept \"Allow USB debugging?\" if it pops up"
                     is AdbStatus.Failed -> a.message
                     AdbStatus.Unknown -> "Not tested (press to test)"
                 }) { scope.launch { App.adb.test(); App.system.refreshStatus() } }

@@ -79,8 +79,20 @@ class Updater(private val ctx: Context) {
         _state.value = _state.value.copy(progress = 100, message = "Installing… Obsidian will restart")
         EventLog.add("Installing update ${_state.value.latest}")
         // Over ADB there's no confirmation screen. Obsidian gets restarted by Android when it finishes.
-        val viaAdb = runCatching { App.adb.install(file) }
-        if (viaAdb.getOrNull()?.contains("Success") == true) return "Installed"
+        val viaAdb = App.adb.status.value !is AdbStatus.Failed && runCatching { App.adb.install(file) }.getOrDefault(false)
+        if (viaAdb) return "Installed"
+        if (!ctx.packageManager.canRequestPackageInstalls()) {
+            // Fire OS would just say "not allowed to install unknown apps from this source". Go straight
+            // to the switch instead, then the user presses Update again.
+            withContext(Dispatchers.Main) {
+                ctx.startActivity(
+                    Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${ctx.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+            _state.value = _state.value.copy(busy = false, message = "Turn on \"Install unknown apps\" for Obsidian, then press Update again")
+            return "Needs install permission"
+        }
         withContext(Dispatchers.Main) {
             val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
             val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
