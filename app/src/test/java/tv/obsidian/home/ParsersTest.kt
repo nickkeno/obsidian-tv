@@ -33,6 +33,31 @@ class ParsersTest {
     }
 
     @Test
+    fun collegeRanksAndBigGames() {
+        val games = SportsRepo.parseScoreboard("ncaaf", res("ncaaf.json"))
+        val sec = games.first { it.home.abbr == "UGA" || it.away.abbr == "UGA" }
+        val uga = if (sec.home.abbr == "UGA") sec.home else sec.away
+        val tex = if (sec.home.abbr == "UGA") sec.away else sec.home
+        assertEquals(1, uga.rank)
+        assertEquals(3, tex.rank)
+        assertEquals("#1 UGA", uga.tag)
+        assertEquals("SEC Championship", sec.note)
+        assertTrue(sec.networks.contains("ABC"))
+        // Unranked teams (ESPN's 99) carry no rank.
+        val mac = games.first { it.home.abbr == "BUFF" || it.away.abbr == "BUFF" }
+        assertEquals(null, mac.home.rank)
+        assertEquals(null, mac.away.rank)
+        assertEquals(mac.home.abbr, mac.home.tag)
+
+        // Pretend it's the morning: the three ranked title games lead, biggest first.
+        val now = games.filter { it.state == "pre" }.minOf { it.start } - 3_600_000L
+        val big = tv.obsidian.home.data.BigGames.pick(games, now)
+        println(big.joinToString("\n") { "${it.away.tag} vs ${it.home.tag}  ${it.note}  ${tv.obsidian.home.data.BigGames.score(it)}" })
+        assertEquals(listOf("UGA", "MIA", "IU"), big.take(3).map { g -> listOf(g.home, g.away).minBy { it.rank ?: 99 }.abbr })
+        assertTrue("finished games are not upcoming", big.none { it.state != "pre" })
+    }
+
+    @Test
     fun espnNba() {
         val games = SportsRepo.parseScoreboard("nba", res("nba.json"))
         assertTrue(games.isNotEmpty())

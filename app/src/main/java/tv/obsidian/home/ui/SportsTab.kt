@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import coil3.compose.AsyncImage
+import tv.obsidian.home.data.BigGames
 import tv.obsidian.home.data.Game
 import tv.obsidian.home.data.SportsState
 import tv.obsidian.home.data.TeamCard
@@ -81,11 +82,16 @@ private fun openEspn() { espnApp()?.let { App.apps.launch(it) } }
 @Composable
 private fun MineView(sports: SportsState, cards: List<TeamCard>, favs: List<String>, use24: Boolean, open: (String) -> Unit) {
     val now = System.currentTimeMillis()
-    val live = remember(sports) { sports.all.filter { it.live }.sortedWith(compareBy({ !it.hasTeam(favs) }, { it.league })) }
-    val today = remember(sports, favs) {
+    val live = remember(sports, favs) {
+        val all = sports.all.filter { it.live }
+        all.filter { it.hasTeam(favs) } + BigGames.rank(all.filterNot { it.hasTeam(favs) })
+    }
+    val big = remember(sports, now / 600_000L) { BigGames.pick(sports.all, now) }
+    val today = remember(sports, favs, big) {
         val day = java.time.LocalDate.now()
+        val shown = big.map { it.league + it.id }.toSet()
         sports.all.filter { g ->
-            !g.live && !g.hasTeam(favs) &&
+            !g.live && !g.hasTeam(favs) && (g.league + g.id) !in shown &&
                 java.time.Instant.ofEpochMilli(g.start).atZone(java.time.ZoneId.systemDefault()).toLocalDate() == day
         }.sortedWith(compareBy({ it.state == "post" }, { it.start })).take(16)
     }
@@ -101,6 +107,12 @@ private fun MineView(sports: SportsState, cards: List<TeamCard>, favs: List<Stri
                 items(live, key = { it.league + it.id }) { g -> GameTile(g, g.hasTeam(favs), use24) }
                 if (golf?.live == true) item { GolfTile(golf) { open("golf") } }
                 if (card?.live == true) item { UfcTile(card, use24) { open("ufc") } }
+            }
+        }
+        if (big.isNotEmpty()) item {
+            SectionTitle("Biggest games")
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)) {
+                items(big, key = { "big" + it.league + it.id }) { g -> BigGameTile(g, g.hasTeam(favs), use24, now) }
             }
         }
         item {
@@ -140,6 +152,37 @@ private fun GameTile(g: Game, favorite: Boolean, use24: Boolean) {
     }
 }
 
+/** A marquee matchup: what it is ("SEC Championship"), ranked teams, when and where to watch. */
+@Composable
+private fun BigGameTile(g: Game, favorite: Boolean, use24: Boolean, now: Long) {
+    val tint = g.home.color?.let { runCatching { Color(android.graphics.Color.parseColor("#$it")) }.getOrNull() } ?: Obs.Accent
+    Tile({ openEspn() }, Modifier.width(520.dp).height(290.dp), shape = RoundedCornerShape(22.dp), focusedScale = 1.05f) {
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(tint.copy(alpha = 0.40f), Color.Transparent)))) {
+            Column(Modifier.padding(24.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T((g.note ?: league(g.league)?.label ?: g.league).uppercase(), Obs.Label.copy(color = Obs.Accent), Modifier.weight(1f), maxLines = 1)
+                    Spacer(Modifier.width(12.dp))
+                    T(league(g.league)?.label ?: g.league.uppercase(), Obs.Label)
+                }
+                Spacer(Modifier.height(16.dp))
+                for (t in listOf(g.away, g.home)) {
+                    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AsyncImage(t.logo, t.abbr, Modifier.size(50.dp))
+                        Spacer(Modifier.width(14.dp))
+                        t.rank?.let { T("#$it", Obs.H3.copy(fontSize = 24.sp, color = Obs.Accent, fontWeight = FontWeight.ExtraBold)); Spacer(Modifier.width(8.dp)) }
+                        T(t.name, Obs.H2.copy(fontSize = 28.sp), Modifier.weight(1f, fill = false), maxLines = 1)
+                        Spacer(Modifier.width(10.dp))
+                        T(t.record ?: "", Obs.Body)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                val tv = g.networks.firstOrNull() ?: g.broadcast
+                T(listOfNotNull(dayTime(g.start, use24, now), tv, if (favorite) "★ Your team" else null).joinToString("  ·  "), Obs.Body.copy(color = Obs.Text))
+            }
+        }
+    }
+}
+
 @Composable
 private fun TeamTile(c: TeamCard, liveGame: Game?, use24: Boolean, now: Long) {
     val tint = c.color?.let { runCatching { Color(android.graphics.Color.parseColor("#$it")) }.getOrNull() } ?: Obs.Accent
@@ -150,7 +193,7 @@ private fun TeamTile(c: TeamCard, liveGame: Game?, use24: Boolean, now: Long) {
                     AsyncImage(c.logo, c.abbr, Modifier.size(78.dp))
                     Spacer(Modifier.width(18.dp))
                     Column(Modifier.weight(1f)) {
-                        T(c.name, Obs.H2.copy(fontSize = 30.sp))
+                        T(c.rank?.let { "#$it ${c.name}" } ?: c.name, Obs.H2.copy(fontSize = 30.sp))
                         T(listOfNotNull(c.record, c.standing).joinToString("  ·  "), Obs.Body.copy(color = Obs.Text))
                     }
                     T(league(c.league)?.label ?: c.league.uppercase(), Obs.Label)
@@ -172,7 +215,7 @@ private fun TeamTile(c: TeamCard, liveGame: Game?, use24: Boolean, now: Long) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             AsyncImage(n.oppLogo, n.opp, Modifier.size(34.dp))
                             Spacer(Modifier.width(10.dp))
-                            T("${if (n.home) "vs" else "at"} ${n.oppName}", Obs.H3.copy(fontSize = 26.sp), Modifier.weight(1f, fill = false))
+                            T("${if (n.home) "vs" else "at"} ${n.oppRank?.let { "#$it " } ?: ""}${n.oppName}", Obs.H3.copy(fontSize = 26.sp), Modifier.weight(1f, fill = false))
                         }
                         T(listOfNotNull(dayTime(n.start, use24, now), n.tv).joinToString("  ·  "), Obs.Body)
                     } ?: T("No games scheduled", Obs.Body)

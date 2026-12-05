@@ -47,7 +47,7 @@ object Spotlights {
             val tags = mine.map { "${g.league}:${it.abbr}" } + mine.mapNotNull { if (it.abbr == "PUR" && g.league.startsWith("ncaa")) "purdue" else null }
             val me = mine.first()
             val other = if (me == g.home) g.away else g.home
-            out += Spotlight("game:${g.league}:${g.id}", tags.distinct(), phase, g.start, "${me.name} ${if (me == g.home) "vs" else "@"} ${other.name}", game = g)
+            out += Spotlight("game:${g.league}:${g.id}", tags.distinct(), phase, g.start, "${me.ranked(me.name)} ${if (me == g.home) "vs" else "@"} ${other.ranked(other.name)}", game = g)
         }
         if ("ufc" in leagues) for (c in s.ufc) {
             val phase = phaseOf(c.state, c.start) ?: continue

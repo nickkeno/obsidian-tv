@@ -263,6 +263,7 @@ private fun TeamRow(game: Game, away: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         AsyncImage(t.logo, t.abbr, Modifier.size(30.dp))
         Spacer(Modifier.width(10.dp))
+        t.rank?.let { T("#$it", Obs.Small.copy(color = Obs.Accent, fontWeight = FontWeight.Bold)); Spacer(Modifier.width(6.dp)) }
         T(t.abbr, Obs.H3.copy(fontSize = 18.sp, color = if (leading || game.state == "pre") Obs.Text else Obs.Dim))
         Spacer(Modifier.width(8.dp))
         T(t.record ?: "", Obs.Small)

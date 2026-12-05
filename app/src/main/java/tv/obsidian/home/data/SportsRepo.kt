@@ -43,7 +43,13 @@ data class TeamLine(
     val color: String?,
     val record: String?,
     val winner: Boolean,
-)
+    /** AP / committee rank for college teams, null when unranked or for pro leagues. */
+    val rank: Int? = null,
+) {
+    /** "#1 UGA" for ranked college teams, plain "UGA" otherwise. */
+    val tag get() = ranked(abbr)
+    fun ranked(text: String) = rank?.let { "#$it $text" } ?: text
+}
 
 data class Game(
     val id: String,
@@ -55,6 +61,10 @@ data class Game(
     val home: TeamLine,
     val away: TeamLine,
     val broadcast: String?,
+    /** ESPN's note on the game, e.g. "SEC Championship" or "NBA Cup - Quarterfinals". */
+    val note: String? = null,
+    /** TV networks carrying it nationally. */
+    val networks: List<String> = emptyList(),
 ) {
     val live get() = state == "in"
     fun hasTeam(favs: Collection<String>) = "$league:${home.abbr}" in favs || "$league:${away.abbr}" in favs
@@ -76,6 +86,8 @@ data class SchedGame(
     val them: String?,
     val won: Boolean?,
     val tv: String?,
+    val oppRank: Int? = null,
+    val usRank: Int? = null,
 )
 
 /** A favorite team's page: record, standing, the last result and what's next. */
@@ -92,6 +104,8 @@ data class TeamCard(
     val next: SchedGame?,
     /** The rest of the upcoming games, a few of them. */
     val upcoming: List<SchedGame>,
+    /** Current college rank, if any. */
+    val rank: Int? = null,
 )
 
 data class GolfLeader(val pos: String, val name: String, val short: String, val score: String)
@@ -255,6 +269,7 @@ class SportsRepo(private val ctx: Context) {
                             color = t.optString("color").takeIf { it.isNotBlank() },
                             record = records?.optJSONObject(0)?.optString("summary")?.takeIf { it.isNotBlank() },
                             winner = c.optBoolean("winner", false),
+                            rank = rankOf(c),
                         )
                         if (c.optString("homeAway") == "home") home = line else away = line
                     }
@@ -267,6 +282,8 @@ class SportsRepo(private val ctx: Context) {
                         home = home ?: return@mapNotNull null,
                         away = away ?: return@mapNotNull null,
                         broadcast = comp.optString("broadcast").takeIf { it.isNotBlank() },
+                        note = comp.optJSONArray("notes")?.optJSONObject(0)?.optString("headline")?.takeIf { it.isNotBlank() },
+                        networks = nationalNetworks(comp),
                     )
                 } catch (ex: Exception) {
                     null
@@ -370,6 +387,8 @@ class SportsRepo(private val ctx: Context) {
                         them = score(them),
                         won = if (state == "post" && us.has("winner")) us.optBoolean("winner") else null,
                         tv = bc?.optJSONObject(0)?.optJSONObject("media")?.optString("shortName")?.takeIf { it.isNotBlank() },
+                        oppRank = rankOf(them),
+                        usRank = rankOf(us),
                     )
                 }.getOrNull()
             }.sortedBy { it.start }
@@ -387,7 +406,32 @@ class SportsRepo(private val ctx: Context) {
                 last = last,
                 next = ahead.firstOrNull(),
                 upcoming = ahead.drop(1).take(3),
+                // The latest rank ESPN attached to one of our games: the next one if it has it, else the last.
+                rank = (ahead.firstOrNull()?.usRank ?: last?.usRank),
             )
+        }
+
+        /** ESPN marks unranked teams 99. */
+        private fun rankOf(c: JSONObject): Int? = c.optJSONObject("curatedRank")?.optInt("current", 99)?.takeIf { it in 1..25 }
+
+        private fun nationalNetworks(comp: JSONObject): List<String> {
+            val out = mutableListOf<String>()
+            val geo = comp.optJSONArray("geoBroadcasts")
+            for (k in 0 until (geo?.length() ?: 0)) {
+                val g = geo!!.optJSONObject(k) ?: continue
+                if (g.optJSONObject("market")?.optString("type") != "National") continue
+                g.optJSONObject("media")?.optString("shortName")?.takeIf { it.isNotBlank() }?.let { out += it }
+            }
+            if (out.isEmpty()) {
+                val bc = comp.optJSONArray("broadcasts")
+                for (k in 0 until (bc?.length() ?: 0)) {
+                    val b = bc!!.optJSONObject(k) ?: continue
+                    if (b.optString("market") != "national") continue
+                    val names = b.optJSONArray("names")
+                    for (n in 0 until (names?.length() ?: 0)) names!!.optString(n).takeIf { it.isNotBlank() }?.let { out += it }
+                }
+            }
+            return out.distinct()
         }
 
         private fun parseTime(s: String): Long = try {

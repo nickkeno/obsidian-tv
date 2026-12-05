@@ -138,7 +138,7 @@ fun stripTiles(cfg: Config, w: Weather?, sports: SportsState, spots: List<Spotli
             out += StripInfo("🥊 UFC", card.main?.let { "${last(it.red)} vs ${last(it.blue)}" } ?: card.name, if (card.live) "Live now" else gameTime(card.start, cfg.use24h), live = card.live)
         }
         sports.all.filter { it.live && spots.none { s -> s.game?.id == it.id } }.take(4 - out.size.coerceAtMost(4)).forEach { g ->
-            out += StripInfo(league(g.league)?.label ?: g.league, "${g.away.abbr} ${g.away.score ?: ""} · ${g.home.abbr} ${g.home.score ?: ""}", g.detail, live = true)
+            out += StripInfo(league(g.league)?.label ?: g.league, "${g.away.tag} ${g.away.score ?: ""} · ${g.home.tag} ${g.home.score ?: ""}", g.detail, live = true)
         }
     } else if (music != null && cfg.clean.showNowPlaying) {
         out += StripInfo("Now playing", music.substringBefore(" · "), music.substringAfter(" · "))
@@ -150,7 +150,7 @@ fun stripTiles(cfg: Config, w: Weather?, sports: SportsState, spots: List<Spotli
 private fun opponent(sp: Spotlight): String {
     val g = sp.game ?: return sp.title
     val home = sp.tags.any { it == "${g.league}:${g.home.abbr}" }
-    return if (home) "vs ${g.away.name}" else "@ ${g.home.name}"
+    return if (home) "vs ${g.away.ranked(g.away.name)}" else "@ ${g.home.ranked(g.home.name)}"
 }
 
 private fun last(name: String) = name.trim().substringAfterLast(' ')
@@ -160,7 +160,7 @@ fun spotTile(sp: Spotlight, now: Long, use24: Boolean): StripInfo {
     val g = sp.game
     if (g != null) {
         return when (sp.phase) {
-            Phase.LIVE -> StripInfo(who, "${g.away.abbr} ${g.away.score ?: "0"} · ${g.home.abbr} ${g.home.score ?: "0"}", g.detail + (g.broadcast?.let { " · $it" } ?: ""), live = true, gold = true)
+            Phase.LIVE -> StripInfo(who, "${g.away.tag} ${g.away.score ?: "0"} · ${g.home.tag} ${g.home.score ?: "0"}", g.detail + (g.broadcast?.let { " · $it" } ?: ""), live = true, gold = true)
             else -> StripInfo("$who next", opponent(sp), "${gameTime(g.start, use24)} · in ${countdown(g.start - now)}" + (g.broadcast?.let { " · $it" } ?: ""), gold = true)
         }
     }

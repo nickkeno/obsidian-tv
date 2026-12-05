@@ -110,7 +110,12 @@ class ScreensTest {
         val now = System.currentTimeMillis()
         val pur = nba[1].copy(id = "pur", league = "ncaab", state = "pre", start = now + 2 * 3_600_000L + 15 * 60_000L, broadcast = "BTN",
             home = nba[1].home.copy(abbr = "PUR", name = "Purdue"), away = nba[1].away.copy(abbr = "IU", name = "Indiana"))
-        App.sports.setForPreview(SportsState(mapOf("nfl" to nfl, "nba" to nba, "ncaab" to listOf(pur)), now, golf, ufc.map { it.copy(start = now + 6 * 3_600_000L) }))
+        // Championship Saturday, moved so the upcoming games start a couple of hours from now.
+        val cf = SportsRepo.parseScoreboard("ncaaf", res("ncaaf.json")).let { gs ->
+            val first = gs.filter { it.state == "pre" }.minOf { it.start }
+            gs.map { if (it.state == "pre") it.copy(start = it.start - first + now + 2 * 3_600_000L) else it }
+        }
+        App.sports.setForPreview(SportsState(mapOf("nfl" to nfl, "nba" to nba, "ncaab" to listOf(pur), "ncaaf" to cf), now, golf, ufc.map { it.copy(start = now + 6 * 3_600_000L) }))
         App.wallpapers.setForPreview(App.wallpapers.previewBuiltIn("purdue_bb_1.jpg"))
         App.sports.setTeamsForPreview(listOf(
             SportsRepo.parseSchedule("ncaab:PUR", res("sched_pur.json")),
