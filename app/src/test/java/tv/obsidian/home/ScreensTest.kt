@@ -206,5 +206,15 @@ class ScreensTest {
     }
 
     @Test
+    fun picksAreUnique() {
+        val everywhere = Title(99, "movie", "Big Hit", services = listOf("Netflix", "Hulu", "Max", "Disney Plus", "Amazon Prime Video", "Peacock"))
+        val recs = listOf(everywhere) + App.cinema.state.value.recs
+        val picks = tv.obsidian.home.ui.picksPerApp(listOf("com.netflix.ninja", "com.amazon.avod", "com.hulu.plus", "com.disney.disneyplus", "com.wbd.stream", "com.peacocktv.peacockandroid"), recs, emptyList())
+        val keys = picks.values.map { it.first.key }
+        org.junit.Assert.assertEquals(keys.size, keys.toSet().size)
+        org.junit.Assert.assertTrue(picks.size >= 4)
+    }
+
+    @Test
     fun cleanWhilePlaying() { playing(); shot("11_clean_music", spinning = true) { Backdrop(tint = null); CleanScreen() } }
 }

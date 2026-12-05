@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import tv.obsidian.home.App
@@ -63,8 +64,14 @@ class NowPlayingRepo(private val ctx: Context) {
     var hasAccess = false
         private set
 
-    val history = JsonStore(File(ctx.filesDir, "tracks.json"), TrackHistory.serializer()) { TrackHistory() }
+    // 1.0.9 starts a fresh list: 1.0.8 saved some covers one song late.
+    val history = JsonStore(File(ctx.filesDir, "recent_tracks.json"), TrackHistory.serializer()) {
+        File(ctx.filesDir, "tracks.json").delete()
+        File(ctx.filesDir, "art").deleteRecursively()
+        TrackHistory()
+    }
     private var lastKey: String? = null
+    @Volatile private var lastArt: Bitmap? = null
 
     private val callback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = publish()
@@ -129,33 +136,55 @@ class NowPlayingRepo(private val ctx: Context) {
         _state.value?.let { np -> if (np.isMusic && np.playing) remember(np) }
     }
 
-    /** Adds the song to the history once it's actually playing (skipping repeats of the same song). */
+    /**
+     * Adds the song to the history once it's playing. Spotify sends the new title a beat before the new
+     * cover, so the row goes in right away without art and the cover is saved once it has actually changed
+     * from the previous song's (or after 6 s, for two songs off the same album).
+     */
     private fun remember(np: NowPlaying) {
         val key = "${np.title}|${np.artist}"
         if (key == lastKey) return
         lastKey = key
-        val art = np.art
+        val previousArt = lastArt
+        history.update { h ->
+            val old = h.tracks.firstOrNull { it.title == np.title && it.artist == np.artist }
+            val t = Track(np.title, np.artist, System.currentTimeMillis(), np.pkg, old?.art)
+            val next = (listOf(t) + h.tracks.filterNot { it === old }).take(40)
+            cleanArt(h.tracks, next)
+            h.copy(tracks = next)
+        }
         App.scope.launch(Dispatchers.IO) {
-            val file = art?.let {
-                runCatching {
-                    val dir = File(ctx.filesDir, "art").apply { mkdirs() }
-                    val f = File(dir, "${key.hashCode().toUInt()}.jpg")
-                    if (!f.exists()) {
-                        val scale = 240f / maxOf(it.width, it.height)
-                        val small = if (scale < 1f) Bitmap.createScaledBitmap(it, (it.width * scale).toInt(), (it.height * scale).toInt(), true) else it
-                        f.outputStream().use { o -> small.compress(Bitmap.CompressFormat.JPEG, 85, o) }
-                    }
-                    f.absolutePath
-                }.getOrNull()
+            var art: Bitmap? = null
+            for (attempt in 0 until 8) {
+                delay(750)
+                val cur = _state.value ?: return@launch
+                if ("${cur.title}|${cur.artist}" != key) return@launch
+                val a = cur.art ?: continue
+                val changed = previousArt == null || (a !== previousArt && !runCatching { a.sameAs(previousArt) }.getOrDefault(false))
+                if (changed || attempt == 7) { art = a; break }
             }
+            val bmp = art ?: return@launch
+            lastArt = bmp
+            val file = runCatching {
+                val dir = File(ctx.filesDir, "art").apply { mkdirs() }
+                // A fresh name each time so the image cache never shows an old cover for this song.
+                val f = File(dir, "${key.hashCode().toUInt()}_${System.currentTimeMillis()}.jpg")
+                val scale = 240f / maxOf(bmp.width, bmp.height)
+                val small = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
+                f.outputStream().use { o -> small.compress(Bitmap.CompressFormat.JPEG, 85, o) }
+                f.absolutePath
+            }.getOrNull() ?: return@launch
             history.update { h ->
-                val t = Track(np.title, np.artist, System.currentTimeMillis(), np.pkg, file)
-                val next = (listOf(t) + h.tracks.filterNot { it.title == np.title && it.artist == np.artist }).take(40)
-                val keep = next.mapNotNull { it.art }.toSet()
-                (h.tracks.mapNotNull { it.art }.toSet() - keep).forEach { File(it).delete() }
+                val next = h.tracks.map { if (it.title == np.title && it.artist == np.artist) it.copy(art = file) else it }
+                cleanArt(h.tracks, next)
                 h.copy(tracks = next)
             }
         }
+    }
+
+    private fun cleanArt(before: List<Track>, after: List<Track>) {
+        val keep = after.mapNotNull { it.art }.toSet()
+        (before.mapNotNull { it.art }.toSet() - keep).forEach { runCatching { File(it).delete() } }
     }
 
     /** The media session an app has open right now, if any (Spotify keeps one while it's running). */

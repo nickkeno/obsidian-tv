@@ -128,6 +128,27 @@ private fun metaOf(t: Title) = listOfNotNull(
 
 private fun appLabelMatches(t: Title, label: String) = t.services.any { CinemaRepo.sameService(it, label) }
 
+/**
+ * One suggestion per dock app, never the same show twice. Apps with the fewest options choose first, and a
+ * show that only streams on one of your apps goes to that app, so a show on five services can't win them all.
+ */
+fun picksPerApp(pkgs: List<String>, recs: List<Title>, trending: List<Title>): Map<String, Pair<Title, Boolean>> {
+    val labels = pkgs.associateWith { App.apps.labelFor(it) }
+    fun carriers(t: Title) = labels.count { (_, l) -> appLabelMatches(t, l) }
+    val used = mutableSetOf<String>()
+    val out = mutableMapOf<String, Pair<Title, Boolean>>()
+    fun options(pkg: String, pool: List<Title>) = pool.filter { appLabelMatches(it, labels.getValue(pkg)) }
+    val order = pkgs.sortedBy { options(it, recs).size + options(it, trending).size }
+    for (pkg in order) {
+        val pick = options(pkg, recs).filter { it.key !in used }.minByOrNull { carriers(it) }?.let { it to false }
+            ?: options(pkg, trending).filter { it.key !in used }.minByOrNull { carriers(it) }?.let { it to true }
+            ?: continue
+        used += pick.first.key
+        out[pkg] = pick
+    }
+    return out
+}
+
 /** The installed app that has this title, if any. */
 private fun appOf(t: Title): String? = App.cinema.appsFor(t).firstOrNull()
 
@@ -158,8 +179,11 @@ private fun DockLayout(ui: UiModel, cfg: Config, entries: List<DockEntry>, first
     val now = rememberNow() / 60_000 * 60_000
     val row = remember(cinema.recs, cinema.trending, apps) { mixedPicks(cinema.recs, cinema.trending) }
     val spots = remember(sports, cfg.sports, now) { App.sports.spotlights(now) }
+    val perApp = remember(entries, cinema.recs, cinema.trending, apps) {
+        picksPerApp(entries.filterIsInstance<DockEntry.AppE>().map { it.pkg }, cinema.recs, cinema.trending)
+    }
 
-    val hero: HeroInfo = remember(ui.focusedPkg, ui.focusedTitle, cinema.recs, cinema.trending, np, spots, now) {
+    val hero: HeroInfo = remember(ui.focusedPkg, ui.focusedTitle, perApp, np, spots, now) {
         val t = ui.focusedTitle
         val pkg = ui.focusedPkg
         when {
@@ -170,11 +194,9 @@ private fun DockLayout(ui: UiModel, cfg: Config, entries: List<DockEntry>, first
             pkg != null -> {
                 val label = App.apps.labelFor(pkg)
                 val n = np
-                val rec = cinema.recs.firstOrNull { appLabelMatches(it, label) }
-                val trend = if (rec == null) cinema.trending.firstOrNull { appLabelMatches(it, label) } else null
+                val pick = perApp[pkg]
                 when {
-                    rec != null -> HeroInfo("For you on $label", rec.title, metaOf(rec), rec.overview, rec.backdropLarge)
-                    trend != null -> HeroInfo("Trending on $label", trend.title, metaOf(trend), trend.overview, trend.backdropLarge)
+                    pick != null -> pick.first.let { HeroInfo(if (pick.second) "Trending on $label" else "For you on $label", it.title, metaOf(it), it.overview, it.backdropLarge) }
                     n != null && n.pkg == pkg -> HeroInfo("Now playing on $label", n.title, n.artist)
                     pkg in setOf("com.espn.gtv", "com.espn.score_center", "com.espn.androidtv") && spots.isNotEmpty() ->
                         spotTile(spots.first(), now, cfg.use24h).let { HeroInfo(it.label, it.title, it.sub, live = it.live) }
