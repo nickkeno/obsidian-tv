@@ -222,14 +222,22 @@ function h(tag, attrs, ...kids) {
 }
 const $ = id => document.getElementById(id);
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2400); }
-function api(path, opts = {}) {
+async function api(path, opts = {}) {
   const sep = path.includes('?') ? '&' : '?';
-  return fetch(path + sep + 't=' + encodeURIComponent(T), opts).then(async r => {
-    const txt = await r.text();
-    let body; try { body = JSON.parse(txt); } catch { body = txt; }
-    if (!r.ok) throw new Error((body && body.error) || r.statusText);
-    return body;
-  });
+  const url = path + sep + 't=' + encodeURIComponent(T);
+  let r;
+  try {
+    r = await fetch(url, { cache: 'no-store', ...opts });
+  } catch (e) {
+    // A dropped connection (Safari says "Load failed"): try once more before giving up.
+    await new Promise(ok => setTimeout(ok, 400));
+    try { r = await fetch(url, { cache: 'no-store', ...opts }); }
+    catch (e2) { throw new Error("Can't reach the TV. Is it on and on the same Wi-Fi?"); }
+  }
+  const txt = await r.text();
+  let body; try { body = JSON.parse(txt); } catch { body = txt; }
+  if (!r.ok) throw new Error((body && body.error) || r.statusText);
+  return body;
 }
 const post = (path, body, type) => api(path, { method: 'POST', body: body === undefined ? '' : body, headers: type ? { 'Content-Type': type } : {} });
 const icon = pkg => '/api/icon?pkg=' + encodeURIComponent(pkg) + '&t=' + encodeURIComponent(T);
@@ -458,7 +466,11 @@ $('titleGo').addEventListener('click', async () => {
 $('netflixFile').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   toast('Importing…');
-  try { const r = await post('/api/netflix', await f.text(), 'text/csv'); toast('Imported ' + r.added + ' shows & movies'); renderCinema(); }
+  try {
+    const r = await post('/api/netflix', await f.text(), 'text/csv');
+    toast(r.added ? 'Imported ' + r.added + ' shows & movies' : "Didn't find any titles in that file. Use NetflixViewingHistory.csv from the Viewing activity page.");
+    renderCinema();
+  }
   catch (err) { toast('Import failed: ' + err.message); }
   e.target.value = '';
 });

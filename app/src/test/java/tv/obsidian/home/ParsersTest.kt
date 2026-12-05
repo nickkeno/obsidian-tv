@@ -41,6 +41,17 @@ class ParsersTest {
     }
 
     @Test
+    fun netflixAccountExport() {
+        val csv = "Profile Name,Start Time,Duration,Attributes,Title,Supplemental Video Type,Device Type,Bookmark,Latest Bookmark,Country\n" +
+            "Mike,2025-12-03 21:15:00,00:45:12,,\"The Diplomat: Season 3: Episode 1\",,Hisense TV,00:45:12,00:45:12,US (United States)\n" +
+            "Mike,2025-12-02 20:00:00,00:00:30,,\"Season 3 Trailer: The Diplomat\",TRAILER,Hisense TV,00:00:30,00:00:30,US (United States)\n" +
+            "Mike,2025-11-20 19:00:00,01:58:00,,\"Glass Onion: A Knives Out Mystery\",,Hisense TV,01:58:00,01:58:00,US (United States)\n"
+        val items = CinemaRepo.parseNetflixCsv(csv)
+        assertEquals(listOf("The Diplomat", "Glass Onion: A Knives Out Mystery"), items.map { it.title })
+        assertTrue("dates parsed", items.all { it.lastWatched > 0 })
+    }
+
+    @Test
     fun netflixCsv() {
         val csv = "﻿Title,Date\r\n" +
             "\"Stranger Things: Season 4: Chapter One: The Hellfire Club\",\"7/2/22\"\r\n" +

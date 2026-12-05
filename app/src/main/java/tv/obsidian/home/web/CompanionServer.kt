@@ -65,6 +65,10 @@ class CompanionServer(private val ctx: Context) : NanoHTTPD(PORT) {
     } catch (e: Exception) {
         EventLog.add("phone api error ${s.uri}: ${e.message}")
         err(Response.Status.INTERNAL_ERROR, e.message ?: e.javaClass.simpleName)
+    }.also {
+        // NanoHTTPD drops idle keep-alive sockets after a few seconds without saying so, and iPhone Safari
+        // then reuses the dead socket and fails with "Load failed". One connection per request avoids that.
+        it.closeConnection(true)
     }
 
     private fun route(s: IHTTPSession): Response {

@@ -321,13 +321,18 @@ class CinemaRepo(private val ctx: Context) {
         fun parseNetflixCsv(csv: String): List<LibraryItem> {
             val rows = csvRows(csv)
             if (rows.isEmpty()) return emptyList()
+            // Two formats: NetflixViewingHistory.csv (Title, Date) from the Viewing activity page, and
+            // ViewingActivity.csv from the full account-data download (Profile Name, Start Time, ..., Title,
+            // Supplemental Video Type, ...), which also lists trailers and previews.
             val header = rows.first().map { it.trim().lowercase() }
             val ti = header.indexOf("title").takeIf { it >= 0 } ?: 0
-            val di = header.indexOf("date").takeIf { it >= 0 } ?: 1
+            val di = header.indexOf("date").takeIf { it >= 0 } ?: header.indexOf("start time").takeIf { it >= 0 } ?: 1
+            val si = header.indexOf("supplemental video type")
             val groups = LinkedHashMap<String, LibraryItem>()
             for (row in rows.drop(1)) {
                 val raw = row.getOrNull(ti)?.trim().orEmpty()
                 if (raw.isEmpty()) continue
+                if (si >= 0 && row.getOrNull(si)?.isNotBlank() == true) continue
                 val (name, episodic) = showName(raw)
                 val time = parseDate(row.getOrNull(di)?.trim().orEmpty())
                 val k = name.lowercase()
@@ -339,8 +344,10 @@ class CinemaRepo(private val ctx: Context) {
             return groups.values.sortedByDescending { it.lastWatched }
         }
 
-        private fun parseDate(s: String): Long {
+        private fun parseDate(raw: String): Long {
             val zone = ZoneId.systemDefault()
+            // "2025-12-03 21:15:00" -> the date part is enough.
+            val s = if (raw.length > 10 && raw[4] == '-' && raw[7] == '-') raw.take(10) else raw
             for (p in listOf("M/d/yy", "M/d/yyyy", "yyyy-MM-dd", "d/M/yy", "dd.MM.yy")) {
                 try {
                     return LocalDate.parse(s, DateTimeFormatter.ofPattern(p)).atStartOfDay(zone).toInstant().toEpochMilli()

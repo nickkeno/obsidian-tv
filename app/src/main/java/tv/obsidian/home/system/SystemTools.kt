@@ -107,6 +107,7 @@ class SystemTools(private val ctx: Context) {
         report += "Connected to ADB"
         adb.shell("pm grant $pkg android.permission.WRITE_SECURE_SETTINGS").let { report += if (it.isBlank()) "Settings permission granted" else "Settings permission: $it" }
         adb.shell("appops set $pkg REQUEST_INSTALL_PACKAGES allow")
+        adb.shell("appops set $pkg SYSTEM_ALERT_WINDOW allow").let { report += if (it.isBlank()) "Open-at-boot permission granted" else "Open at boot: $it" }
         adb.shell("appops set $pkg GET_USAGE_STATS allow").let { report += if (it.isBlank()) "Usage access granted (Jump back in row)" else "Usage access: $it" }
         adb.shell("cmd notification allow_listener $listenerComponent").let { report += if (it.isBlank()) "Now Playing access granted" else "Now Playing: $it" }
         adb.shell("dumpsys deviceidle whitelist +$pkg")
@@ -131,6 +132,15 @@ class SystemTools(private val ctx: Context) {
         val cfg = App.config.value
         if (cfg.homeHijack && !_status.value.homeButton) enableWatcher(true)
         if (cfg.replaceScreensaver && !_status.value.screensaver) setScreensaver(true)
+        // Installs from before 1.0.1 never got this; ADB was already allowed during their setup.
+        if (cfg.homeHijack && !android.provider.Settings.canDrawOverlays(ctx)) {
+            try {
+                App.adb.shell("appops set $pkg SYSTEM_ALERT_WINDOW allow")
+                EventLog.add("Granted open-at-boot permission")
+            } catch (e: Exception) {
+                EventLog.add("Open-at-boot permission: ${e.message}")
+            }
+        }
         refreshStatus()
     }
 
