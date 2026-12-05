@@ -20,8 +20,8 @@ android {
         applicationId = "tv.obsidian.home"
         minSdk = 26
         targetSdk = 34
-        versionCode = 10
-        versionName = "1.0.9"
+        versionCode = 11
+        versionName = "1.0.10"
         // GitHub "owner/repo" whose Releases hold new APKs (Settings > Updates).
         buildConfigField("String", "UPDATE_REPO", "\"${providers.gradleProperty("obsidian.repo").getOrElse("")}\"")
     }
