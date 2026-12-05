@@ -119,10 +119,14 @@ fun T(text: String, style: TextStyle = Obs.Body, modifier: Modifier = Modifier, 
 /** Ticks once a second. */
 @Composable
 fun rememberNow(): Long {
+    // Nothing on screen shows seconds, so only hand out a new value when the minute changes: everything
+    // that reads the time then redraws once a minute instead of every second. It still checks every
+    // second so the clock is right straight after the TV wakes up.
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
-            value = System.currentTimeMillis()
-            delay(1000 - value % 1000)
+            val t = System.currentTimeMillis()
+            if (t / 60_000 != value / 60_000) value = t
+            delay(1000 - t % 1000)
         }
     }
     return now

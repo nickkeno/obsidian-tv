@@ -39,7 +39,10 @@ android {
     buildTypes {
         getByName("debug") { signingConfig = signingConfigs.getByName("obsidian") }
         getByName("release") {
-            isMinifyEnabled = false
+            // R8 optimizes Compose and the other libraries, which is most of the smoothness win.
+            // Our own code and the small libraries are kept whole (see proguard-rules.pro).
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("obsidian")
         }
     }

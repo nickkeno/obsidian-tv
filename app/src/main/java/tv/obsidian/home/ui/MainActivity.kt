@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         ui.lastInput = SystemClock.uptimeMillis()
+        App.wallpapers.lastInput = ui.lastInput
         val passThrough = event.keyCode in PASS_THROUGH
         if (!passThrough) {
             if (event.action == KeyEvent.ACTION_UP && event.keyCode == swallowUp) {

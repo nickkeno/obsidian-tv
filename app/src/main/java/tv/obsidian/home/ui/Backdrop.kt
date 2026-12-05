@@ -45,7 +45,7 @@ fun Backdrop(tint: Color?, extraDim: Float = 0f) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = (cfg.wallpaper.dim + extraDim).coerceIn(0f, 0.92f))))
         Box(
             Modifier.fillMaxSize().drawBehind {
-                drawRect(
+                if (wash.alpha > 0f) drawRect(
                     Brush.radialGradient(
                         listOf(wash.copy(alpha = wash.alpha * 0.55f), Color.Transparent),
                         center = Offset(size.width * 0.15f, size.height * 0.2f),

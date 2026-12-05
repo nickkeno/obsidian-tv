@@ -29,6 +29,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import tv.obsidian.home.data.LyricLine
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,14 +132,15 @@ private fun VinylLayout(np: NowPlaying, lyrics: Lyrics?, pos: Long) {
             Spacer(Modifier.height(24.dp))
             Progress(pos, np.duration)
             Spacer(Modifier.height(30.dp))
-            LyricBlock(lyrics, pos)
+            // Only the line number goes in, so the lyrics redraw when the line changes, not 5 times a second.
+            LyricBlock(lyrics, if (lyrics?.synced == true) lyrics.indexAt(pos) else 0)
         }
     }
 }
 
 /** Seven lines around the one being sung, current line big and gold. Unsynced lyrics just show the start. */
 @Composable
-private fun LyricBlock(lyrics: Lyrics?, pos: Long) {
+private fun LyricBlock(lyrics: Lyrics?, i: Int) {
     val lines = lyrics?.lines
     if (lines.isNullOrEmpty()) {
         T(if (lyrics == null) "Looking for lyrics…" else "No lyrics for this one", Obs.Body.copy(color = Obs.Faint))
@@ -146,7 +150,6 @@ private fun LyricBlock(lyrics: Lyrics?, pos: Long) {
         lines.take(7).forEach { T(it.text, Obs.H3.copy(fontSize = 26.sp, color = Obs.Dim), Modifier.padding(vertical = 4.dp)) }
         return
     }
-    val i = lyrics.indexAt(pos)
     for (k in i - 2..i + 4) {
         val cur = k == i
         val d = kotlin.math.abs(k - i)
@@ -168,16 +171,17 @@ private fun LyricBlock(lyrics: Lyrics?, pos: Long) {
 @Composable
 fun LyricPeek(np: NowPlaying, modifier: Modifier = Modifier) {
     val lyrics by produceState<Lyrics?>(null, np.title, np.artist) { value = App.lyrics.find(np.artist, np.title, np.duration) }
-    val clock by produceState(SystemClock.elapsedRealtime()) {
-        while (true) { value = SystemClock.elapsedRealtime(); delay(250) }
-    }
+    val clock = remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) { while (true) { clock.longValue = SystemClock.elapsedRealtime(); delay(250) } }
+    // Read the clock inside derivedStateOf so only a change of line redraws, not every tick.
+    val index by remember(lyrics, np) { derivedStateOf { lyrics?.takeIf { it.synced }?.indexAt(np.positionNow(clock.longValue)) ?: 0 } }
     val lines = lyrics?.lines
     Column(modifier) {
         if (lines.isNullOrEmpty()) {
             T(if (lyrics == null) "Looking for lyrics…" else "No lyrics for this one", Obs.Body.copy(color = Obs.Faint))
             return@Column
         }
-        val i = if (lyrics!!.synced) lyrics!!.indexAt(np.positionNow(clock)) else 0
+        val i = index
         for (k in i - 1..i + 1) {
             val cur = k == i
             T(
@@ -263,6 +267,24 @@ private fun Record(np: NowPlaying, modifier: Modifier) {
     }
 }
 
+/** The five big lines of full-screen lyrics. Takes the line number so it only redraws when the line changes. */
+@Composable
+private fun SyncedLines(lines: List<LyricLine>, i: Int, modifier: Modifier) {
+    Column(modifier.fillMaxWidth().offset(y = (-30).dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        for (k in i - 2..i + 2) {
+            val text = lines.getOrNull(k)?.text ?: ""
+            val cur = k == i
+            val alpha = when (kotlin.math.abs(k - i)) { 0 -> 1f; 1 -> 0.5f; else -> 0.25f }
+            T(
+                text, Obs.H1.copy(
+                    fontSize = if (cur) 68.sp else 56.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center,
+                    color = (if (cur) Obs.Accent else Obs.Text).copy(alpha = alpha), letterSpacing = (-1).sp,
+                ), Modifier.padding(horizontal = 120.dp), maxLines = 1,
+            )
+        }
+    }
+}
+
 @Composable
 private fun LyricsLayout(np: NowPlaying, lyrics: Lyrics?, pos: Long) {
     Box(Modifier.fillMaxSize()) {
@@ -278,20 +300,7 @@ private fun LyricsLayout(np: NowPlaying, lyrics: Lyrics?, pos: Long) {
                 T("(these lyrics aren't synced to the song)", Obs.Small)
             }
         } else {
-            val i = lyrics.indexAt(pos)
-            Column(Modifier.align(Alignment.Center).fillMaxWidth().offset(y = (-30).dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                for (k in i - 2..i + 2) {
-                    val text = lines.getOrNull(k)?.text ?: ""
-                    val cur = k == i
-                    val alpha = when (kotlin.math.abs(k - i)) { 0 -> 1f; 1 -> 0.5f; else -> 0.25f }
-                    T(
-                        text, Obs.H1.copy(
-                            fontSize = if (cur) 68.sp else 56.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center,
-                            color = (if (cur) Obs.Accent else Obs.Text).copy(alpha = alpha), letterSpacing = (-1).sp,
-                        ), Modifier.padding(horizontal = 120.dp), maxLines = 1,
-                    )
-                }
-            }
+            SyncedLines(lines, lyrics.indexAt(pos), Modifier.align(Alignment.Center))
         }
         Row(Modifier.align(Alignment.BottomStart).padding(start = 60.dp, bottom = 60.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(100.dp).clip(RoundedCornerShape(12.dp)).background(Obs.Glass)) {

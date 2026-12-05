@@ -53,6 +53,8 @@ class WallpaperRepo(private val ctx: Context) {
     private var poolKey = ""
     private var index = -1
     private var shownAt = 0L
+    /** Last remote button press (uptime ms), set by the activity. */
+    @Volatile var lastInput = 0L
     private val lock = Mutex()
 
     fun files(): List<File> = dir.listFiles()?.filter { it.isFile && it.extension == "jpg" }?.sortedBy { it.name } ?: emptyList()
@@ -74,6 +76,10 @@ class WallpaperRepo(private val ctx: Context) {
         val (key, next) = choosePool()
         val minutes = App.config.value.wallpaper.rotateMinutes
         val due = minutes > 0 && System.currentTimeMillis() - shownAt > minutes * 60_000L
+        // A full-screen crossfade while you're moving around costs frames, so a scheduled change waits
+        // until the remote has been quiet for a few seconds (it's checked again every 30 s).
+        val busy = !forceNext && _current.value != null && android.os.SystemClock.uptimeMillis() - lastInput < 8_000
+        if (busy) return@withLock
         if (key != poolKey || next.map { it.id } != pool.map { it.id }) {
             pool = next
             poolKey = key
@@ -114,6 +120,7 @@ class WallpaperRepo(private val ctx: Context) {
             return
         }
         val bmp = withContext(Dispatchers.IO) { runCatching { c.load() }.getOrNull() } ?: return
+        bmp.prepareToDraw() // upload to the GPU now, off the main thread, so the crossfade doesn't stall
         _current.value = Wall(c.id, bmp, c.credit, c.focusY)
         shownAt = System.currentTimeMillis()
     }
