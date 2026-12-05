@@ -10,6 +10,11 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import tv.obsidian.home.App
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import tv.obsidian.home.system.MediaListenerService
@@ -36,6 +41,13 @@ data class NowPlaying(
     val isMusic get() = pkg in AppsRepo.MUSIC_APPS
 }
 
+/** A song that played on the TV, for "Recently played" on the Music tab. [art] is a small saved JPEG. */
+@Serializable
+data class Track(val title: String, val artist: String, val at: Long, val pkg: String = "", val art: String? = null)
+
+@Serializable
+data class TrackHistory(val tracks: List<Track> = emptyList())
+
 /**
  * Watches media sessions (Apple Music, Spotify, YouTube, Plex...) through the notification-listener
  * permission, which the setup step grants over ADB.
@@ -50,6 +62,9 @@ class NowPlayingRepo(private val ctx: Context) {
     private var active: MediaController? = null
     var hasAccess = false
         private set
+
+    val history = JsonStore(File(ctx.filesDir, "tracks.json"), TrackHistory.serializer()) { TrackHistory() }
+    private var lastKey: String? = null
 
     private val callback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = publish()
@@ -111,6 +126,36 @@ class NowPlayingRepo(private val ctx: Context) {
             speed = c.playbackState?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
             duration = md.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0),
         )
+        _state.value?.let { np -> if (np.isMusic && np.playing) remember(np) }
+    }
+
+    /** Adds the song to the history once it's actually playing (skipping repeats of the same song). */
+    private fun remember(np: NowPlaying) {
+        val key = "${np.title}|${np.artist}"
+        if (key == lastKey) return
+        lastKey = key
+        val art = np.art
+        App.scope.launch(Dispatchers.IO) {
+            val file = art?.let {
+                runCatching {
+                    val dir = File(ctx.filesDir, "art").apply { mkdirs() }
+                    val f = File(dir, "${key.hashCode().toUInt()}.jpg")
+                    if (!f.exists()) {
+                        val scale = 240f / maxOf(it.width, it.height)
+                        val small = if (scale < 1f) Bitmap.createScaledBitmap(it, (it.width * scale).toInt(), (it.height * scale).toInt(), true) else it
+                        f.outputStream().use { o -> small.compress(Bitmap.CompressFormat.JPEG, 85, o) }
+                    }
+                    f.absolutePath
+                }.getOrNull()
+            }
+            history.update { h ->
+                val t = Track(np.title, np.artist, System.currentTimeMillis(), np.pkg, file)
+                val next = (listOf(t) + h.tracks.filterNot { it.title == np.title && it.artist == np.artist }).take(40)
+                val keep = next.mapNotNull { it.art }.toSet()
+                (h.tracks.mapNotNull { it.art }.toSet() - keep).forEach { File(it).delete() }
+                h.copy(tracks = next)
+            }
+        }
     }
 
     /** The media session an app has open right now, if any (Spotify keeps one while it's running). */

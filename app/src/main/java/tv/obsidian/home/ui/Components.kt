@@ -278,7 +278,7 @@ fun NowPlayingCard(np: NowPlaying, modifier: Modifier = Modifier, controls: Bool
             }
             Spacer(Modifier.width(18.dp))
             Column(Modifier.weight(1f)) {
-                Label(if (np.playing) "Now playing • ${App.apps.labelFor(np.pkg)}" else "Paused • ${App.apps.labelFor(np.pkg)}")
+                Label(if (np.playing) "Now playing • ${appName(np.pkg)}" else "Paused • ${appName(np.pkg)}")
                 Spacer(Modifier.height(6.dp))
                 T(np.title, if (large) Obs.H1 else Obs.H3, maxLines = 2)
                 T(listOf(np.artist, np.album).filter { it.isNotBlank() }.joinToString(" — "), Obs.Body)

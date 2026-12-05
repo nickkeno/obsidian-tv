@@ -102,7 +102,7 @@ fun NowPlayingScreen(mode: PlayerMode, ambient: Boolean = false) {
     }
 }
 
-private fun appName(pkg: String): String = when (pkg) {
+fun appName(pkg: String): String = when (pkg) {
     "com.spotify.tv.android", "com.spotify.music" -> "Spotify"
     "com.amazon.bueller.music", "com.amazon.mp3" -> "Amazon Music"
     "com.apple.android.music" -> "Apple Music"
@@ -161,6 +161,31 @@ private fun LyricBlock(lyrics: Lyrics?, pos: Long) {
             Modifier.padding(vertical = if (cur) 8.dp else 5.dp),
             maxLines = 1,
         )
+    }
+}
+
+/** Three lines of the song as it plays (previous, current in gold, next), for the Music tab. */
+@Composable
+fun LyricPeek(np: NowPlaying, modifier: Modifier = Modifier) {
+    val lyrics by produceState<Lyrics?>(null, np.title, np.artist) { value = App.lyrics.find(np.artist, np.title, np.duration) }
+    val clock by produceState(SystemClock.elapsedRealtime()) {
+        while (true) { value = SystemClock.elapsedRealtime(); delay(250) }
+    }
+    val lines = lyrics?.lines
+    Column(modifier) {
+        if (lines.isNullOrEmpty()) {
+            T(if (lyrics == null) "Looking for lyrics…" else "No lyrics for this one", Obs.Body.copy(color = Obs.Faint))
+            return@Column
+        }
+        val i = if (lyrics!!.synced) lyrics!!.indexAt(np.positionNow(clock)) else 0
+        for (k in i - 1..i + 1) {
+            val cur = k == i
+            T(
+                lines.getOrNull(k)?.text ?: "",
+                Obs.H3.copy(fontSize = if (cur) 28.sp else 22.sp, fontWeight = if (cur) FontWeight.ExtraBold else FontWeight.SemiBold, color = if (cur) Obs.Accent else Obs.Text.copy(alpha = 0.45f)),
+                Modifier.padding(vertical = 4.dp),
+            )
+        }
     }
 }
 

@@ -146,10 +146,10 @@ object Spotify {
     }
 
     /** Plays the top hit for whatever you typed. */
-    fun search(ctx: Context, query: String) {
+    fun search(ctx: Context, query: String, remember: Boolean = true) {
         val q = query.trim()
         if (q.isEmpty()) { App.apps.launch(PKG); return }
-        App.config.update { c -> c.copy(recentSearches = (listOf(q) + c.recentSearches.filterNot { it.equals(q, true) }).take(8)) }
+        if (remember) App.config.update { c -> c.copy(recentSearches = (listOf(q) + c.recentSearches.filterNot { it.equals(q, true) }).take(8)) }
         viaSession(ctx, "search \"$q\"", { it.transportControls.playFromSearch(q, Bundle()) }) {
             tryStart(ctx, Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(PKG).putExtra(SearchManager.QUERY, q)) ||
                 tryStart(ctx, Intent(Intent.ACTION_SEARCH).setPackage(PKG).putExtra(SearchManager.QUERY, q))

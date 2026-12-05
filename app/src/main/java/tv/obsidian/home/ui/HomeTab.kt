@@ -52,7 +52,6 @@ import coil3.compose.AsyncImage
 import tv.obsidian.home.App
 import tv.obsidian.home.data.CinemaRepo
 import tv.obsidian.home.data.Config
-import tv.obsidian.home.data.LibraryItem
 import tv.obsidian.home.data.Title
 import tv.obsidian.home.data.HomeLayout
 
@@ -127,50 +126,55 @@ private fun metaOf(t: Title) = listOfNotNull(
     t.year, if (t.type == "tv") "Series" else if (t.type == "movie") "Movie" else null, if (t.rating > 0) "★ %.1f".format(t.rating) else null,
 ).joinToString("  ·  ")
 
-/** Where to watch it: the first of your services that carries it, else wherever it streams, else Netflix for Netflix imports. */
-private fun whereOf(t: Title, item: LibraryItem?, mine: List<String>): String? =
-    t.services.firstOrNull { s -> mine.any { CinemaRepo.sameService(it, s) } } ?: t.services.firstOrNull() ?: if (item?.source == "netflix") "Netflix" else null
+private fun appLabelMatches(t: Title, label: String) = t.services.any { CinemaRepo.sameService(it, label) }
 
-private fun appLabelMatches(t: Title, item: LibraryItem?, label: String) =
-    t.services.any { CinemaRepo.sameService(it, label) } || (item?.source == "netflix" && CinemaRepo.sameService("Netflix", label))
+/** The installed app that has this title, if any. */
+private fun appOf(t: Title): String? = App.cinema.appsFor(t).firstOrNull()
+
+/**
+ * Suggestions dealt out app by app (Netflix, Hulu, Max, Netflix, Hulu...) so a row isn't all one service.
+ * Titles nothing installed carries go last.
+ */
+fun mixedPicks(recs: List<Title>, trending: List<Title>, max: Int = 20): List<Pair<Title, String?>> {
+    val pool = (recs + trending).distinctBy { it.key }.map { it to appOf(it) }
+    val buckets = pool.filter { it.second != null }.groupBy { it.second }.values.map { it.toMutableList() }
+    val out = mutableListOf<Pair<Title, String?>>()
+    while (out.size < max && buckets.any { it.isNotEmpty() }) {
+        for (b in buckets) if (b.isNotEmpty() && out.size < max) out += b.removeAt(0)
+    }
+    return out + pool.filter { it.second == null }.take((max - out.size).coerceAtLeast(0))
+}
 
 /**
  * The home page: a big preview on top that follows focus (the art fills the screen), your apps, then
- * what you've been watching. Game-day and now-playing chips sit on the right.
+ * suggestions spread across your apps. Game-day and now-playing chips sit on the right.
  */
 @Composable
 private fun DockLayout(ui: UiModel, cfg: Config, entries: List<DockEntry>, first: FocusRequester) {
     val np by App.nowPlaying.state.collectAsState()
     val sports by App.sports.state.collectAsState()
-    val lib by App.library.state.collectAsState()
     val cinema by App.cinema.state.collectAsState()
+    val apps by App.apps.apps.collectAsState()
     val now = rememberNow() / 60_000 * 60_000
-    val mine = cfg.cinema.services
-    // Recently watched with art; fall back to picks when there's no library yet.
-    val recent = remember(lib) {
-        lib.items.sortedByDescending { it.lastWatched }.mapNotNull { i -> i.toTitle()?.let { it to i } }.take(15)
-    }
-    val row: List<Pair<Title, LibraryItem?>> = remember(recent, cinema.recs) { recent.ifEmpty { cinema.recs.take(15).map { it to null } } }
-    val rowLabel = if (recent.isNotEmpty()) "Continue watching" else "Picked for you"
+    val row = remember(cinema.recs, cinema.trending, apps) { mixedPicks(cinema.recs, cinema.trending) }
     val spots = remember(sports, cfg.sports, now) { App.sports.spotlights(now) }
 
-    val hero: HeroInfo = remember(ui.focusedPkg, ui.focusedTitle, recent, cinema.recs, np, spots, now) {
+    val hero: HeroInfo = remember(ui.focusedPkg, ui.focusedTitle, cinema.recs, cinema.trending, np, spots, now) {
         val t = ui.focusedTitle
         val pkg = ui.focusedPkg
         when {
             t != null -> {
-                val item = recent.firstOrNull { it.first.key == t.key }?.second
-                val where = whereOf(t, item, mine)
-                HeroInfo(if (item != null) (where?.let { "Continue on $it" } ?: "Watched recently") else (where?.let { "Streaming on $it" } ?: "Picked for you"), t.title, metaOf(t), t.overview, t.backdropLarge)
+                val where = appOf(t)?.let { App.apps.labelFor(it) } ?: t.services.firstOrNull()
+                HeroInfo(where?.let { "Watch on $it" } ?: "Picked for you", t.title, metaOf(t), t.overview, t.backdropLarge)
             }
             pkg != null -> {
                 val label = App.apps.labelFor(pkg)
                 val n = np
-                val hit = recent.firstOrNull { (t, i) -> appLabelMatches(t, i, label) }
-                val rec = if (hit == null) cinema.recs.firstOrNull { appLabelMatches(it, null, label) } else null
+                val rec = cinema.recs.firstOrNull { appLabelMatches(it, label) }
+                val trend = if (rec == null) cinema.trending.firstOrNull { appLabelMatches(it, label) } else null
                 when {
-                    hit != null -> HeroInfo("Continue on $label", hit.first.title, metaOf(hit.first), hit.first.overview, hit.first.backdropLarge)
                     rec != null -> HeroInfo("For you on $label", rec.title, metaOf(rec), rec.overview, rec.backdropLarge)
+                    trend != null -> HeroInfo("Trending on $label", trend.title, metaOf(trend), trend.overview, trend.backdropLarge)
                     n != null && n.pkg == pkg -> HeroInfo("Now playing on $label", n.title, n.artist)
                     pkg in setOf("com.espn.gtv", "com.espn.score_center", "com.espn.androidtv") && spots.isNotEmpty() ->
                         spotTile(spots.first(), now, cfg.use24h).let { HeroInfo(it.label, it.title, it.sub, live = it.live) }
@@ -222,28 +226,23 @@ private fun DockLayout(ui: UiModel, cfg: Config, entries: List<DockEntry>, first
             }
         }
         if (row.isNotEmpty()) {
-            T(rowLabel.uppercase(), Obs.Label.copy(fontSize = 17.sp, letterSpacing = 3.sp), Modifier.padding(start = 12.dp, top = 4.dp))
+            T("PICKED FOR YOU", Obs.Label.copy(fontSize = 17.sp, letterSpacing = 3.sp), Modifier.padding(start = 12.dp, top = 4.dp))
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 30.dp),
             ) {
-                items(row, key = { it.first.key }) { (t, item) -> WatchCard(ui, t, item, whereOf(t, item, mine)) }
+                items(row, key = { it.first.key }) { (t, pkg) -> WatchCard(ui, t, pkg) }
             }
         } else Spacer(Modifier.height(30.dp))
     }
 }
 
-/** A wide card with the title's backdrop. OK opens it in the app that has it; hold OK for details. */
+/** A wide card with the title's backdrop. OK opens the app that has it; hold OK for details. */
 @Composable
-private fun WatchCard(ui: UiModel, t: Title, item: LibraryItem?, where: String?) {
-    val details = { ui.dialog = Dialog.TitleInfo(t, inLibrary = item != null) }
-    val open = {
-        val apps = App.cinema.appsFor(t).ifEmpty {
-            if (where != null) App.apps.apps.value.filter { CinemaRepo.sameService(where, it.label) }.map { it.pkg } else emptyList()
-        }
-        if (apps.isNotEmpty()) ui.launch(apps.first()) else details()
-    }
-    Tile(open, Modifier.width(340.dp).height(191.dp), onLongClick = details, shape = RoundedCornerShape(16.dp), focusedScale = 1.1f, onFocus = { if (it) ui.focusTitle(t) }) {
+private fun WatchCard(ui: UiModel, t: Title, pkg: String?) {
+    val details = { ui.dialog = Dialog.TitleInfo(t, inLibrary = false) }
+    val where = pkg?.let { App.apps.labelFor(it) } ?: t.services.firstOrNull()
+    Tile({ if (pkg != null) ui.launch(pkg) else details() }, Modifier.width(340.dp).height(191.dp), onLongClick = details, shape = RoundedCornerShape(16.dp), focusedScale = 1.1f, onFocus = { if (it) ui.focusTitle(t) }) {
         Box(Modifier.fillMaxSize()) {
             val art = t.backdropUrl ?: t.posterUrl
             if (art != null) AsyncImage(art, t.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

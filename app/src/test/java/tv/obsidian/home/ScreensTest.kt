@@ -197,5 +197,14 @@ class ScreensTest {
     fun lyrics() { playing(); shot("10_lyrics") { NowPlayingScreen(PlayerMode.LYRICS) } }
 
     @Test
+    fun musicPlaying() {
+        playing()
+        App.nowPlaying.history.replace(tv.obsidian.home.data.TrackHistory(listOf(
+            "Something in the Orange" to "Zach Bryan", "Not Like Us" to "Kendrick Lamar", "Eye of the Tiger" to "Survivor", "Thunderstruck" to "AC/DC",
+        ).mapIndexed { i, (t, a) -> tv.obsidian.home.data.Track(t, a, System.currentTimeMillis() - (i + 1) * 47 * 60_000L) }))
+        shot("12_music_playing", spinning = true) { homeAt(Tab.MUSIC, null) }
+    }
+
+    @Test
     fun cleanWhilePlaying() { playing(); shot("11_clean_music", spinning = true) { Backdrop(tint = null); CleanScreen() } }
 }

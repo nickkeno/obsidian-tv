@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,7 +23,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as colItems
 import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -56,27 +59,32 @@ import kotlinx.coroutines.delay
 import tv.obsidian.home.App
 import tv.obsidian.home.data.Playlist
 import tv.obsidian.home.data.Spotify
+import tv.obsidian.home.data.Track
 
 const val SPOTIFY = Spotify.PKG
 
-/** Search bar, what's playing, and your pinned Spotify playlists. No app tiles. */
+/**
+ * Two halves. Left: search, recent searches and your playlists. Right: what's playing with a few lines
+ * of lyrics, then the songs you've played lately (OK plays one again).
+ */
 @Composable
 fun MusicTab(ui: UiModel) {
     val cfg by App.config.state.collectAsState()
     val np by App.nowPlaying.state.collectAsState()
+    val history by App.nowPlaying.history.state.collectAsState()
     val apps by App.apps.apps.collectAsState()
     val ctx = LocalContext.current
     val hasSpotify = apps.any { it.pkg == SPOTIFY }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(230.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
-        horizontalArrangement = Arrangement.spacedBy(26.dp),
-        contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 60.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Row(verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
+    Row(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+            contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 60.dp),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
                     SearchBar { Spotify.search(ctx, it) }
                     if (cfg.recentSearches.isNotEmpty()) {
                         Spacer(Modifier.height(14.dp))
@@ -84,36 +92,90 @@ fun MusicTab(ui: UiModel) {
                             rowItems(cfg.recentSearches) { q -> Pill("↺  $q") { Spotify.search(ctx, q) } }
                         }
                     }
-                }
-                val n = np
-                if (n != null) {
-                    Spacer(Modifier.width(30.dp))
-                    Column(Modifier.width(720.dp)) {
-                        NowPlayingCard(n, Modifier.fillMaxWidth(), controls = true)
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Pill("◉  Record player") { ui.player = PlayerMode.VINYL }
-                            Pill("≡  Full-screen lyrics") { ui.player = PlayerMode.LYRICS }
+                    if (!hasSpotify) {
+                        Spacer(Modifier.height(14.dp))
+                        Pill("Spotify isn't installed: get it from the Appstore") {
+                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("amzn://apps/android?p=$SPOTIFY")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         }
                     }
                 }
             }
-        }
-        if (!hasSpotify) item(span = { GridItemSpan(maxLineSpan) }) {
-            Pill("Spotify isn't installed: get it from the Appstore") {
-                runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("amzn://apps/android?p=$SPOTIFY")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Your playlists", Modifier.padding(top = 10.dp), trailing = if (cfg.playlists.isEmpty()) null else "${cfg.playlists.size}") }
+            items(cfg.playlists, key = { it.id }) { p -> PlaylistTile(p) { Spotify.open(ctx, p) } }
+            if (cfg.playlists.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                Hint(
+                    "Add playlists from your phone: in Spotify tap ⋯ ▸ Share ▸ Copy link on a playlist, then paste it on the phone page " +
+                        "(Settings ▸ Phone setup ▸ Music).",
+                    Modifier.fillMaxWidth(),
+                )
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Your playlists", Modifier.padding(top = 12.dp), trailing = if (cfg.playlists.isEmpty()) null else "${cfg.playlists.size}") }
-        item { LikedTile { Spotify.openLiked(ctx) } }
-        items(cfg.playlists, key = { it.id }) { p -> PlaylistTile(p) { Spotify.open(ctx, p) } }
-        if (cfg.playlists.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Hint(
-                "Add your playlists from your phone: in Spotify tap ⋯ ▸ Share ▸ Copy link on a playlist, then paste it on the phone page " +
-                    "(Settings ▸ Phone setup ▸ Music). They show up here with their covers.",
-                Modifier.width(980.dp),
-            )
+        Spacer(Modifier.width(40.dp))
+        LazyColumn(
+            Modifier.weight(1f).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = 4.dp, end = 8.dp, top = 12.dp, bottom = 60.dp),
+        ) {
+            item {
+                val n = np
+                if (n != null) {
+                    NowPlayingCard(n, Modifier.fillMaxWidth(), controls = true, large = true)
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Pill("◉  Record player") { ui.player = PlayerMode.VINYL }
+                        Pill("≡  Full-screen lyrics") { ui.player = PlayerMode.LYRICS }
+                    }
+                    if (n.isMusic) {
+                        Spacer(Modifier.height(22.dp))
+                        LyricPeek(n, Modifier.padding(start = 8.dp))
+                    }
+                } else {
+                    Glass(Modifier.fillMaxWidth(), RoundedCornerShape(20.dp)) {
+                        Label("Now playing")
+                        Spacer(Modifier.height(8.dp))
+                        T("Nothing playing", Obs.H2)
+                        T(
+                            if (App.nowPlaying.hasAccess) "Pick a playlist or search. It shows up here with lyrics." else "Run Settings ▸ Finish setup so Obsidian can see what's playing.",
+                            Obs.Body, maxLines = 2,
+                        )
+                    }
+                }
+            }
+            if (history.tracks.isNotEmpty()) {
+                item { SectionTitle("Recently played", Modifier.padding(top = 22.dp)) }
+                colItems(history.tracks.filterNot { t -> np?.let { it.title == t.title && it.artist == t.artist } == true }.take(15), key = { it.title + "|" + it.artist }) { t ->
+                    TrackRow(t) { Spotify.search(ctx, "${t.title} ${t.artist}", remember = false) }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun TrackRow(t: Track, onClick: () -> Unit) {
+    Tile(onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), focusedScale = 1.03f) {
+        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).background(Obs.Glass), contentAlignment = Alignment.Center) {
+                if (t.art != null) AsyncImage(java.io.File(t.art), t.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else T("♪", Obs.H3)
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                T(t.title, Obs.H3.copy(fontSize = 22.sp))
+                T(t.artist, Obs.Body)
+            }
+            T(ago(t.at), Obs.Small, Modifier.padding(end = 8.dp))
+        }
+    }
+}
+
+private fun ago(ms: Long): String {
+    val m = (System.currentTimeMillis() - ms) / 60_000
+    return when {
+        m < 1 -> "just now"
+        m < 60 -> "${m}m ago"
+        m < 24 * 60 -> "${m / 60}h ago"
+        else -> "${m / (24 * 60)}d ago"
     }
 }
 
@@ -177,19 +239,5 @@ private fun PlaylistTile(p: Playlist, onClick: () -> Unit) {
         Spacer(Modifier.height(if (focused) 16.dp else 10.dp))
         T(p.name, Obs.H3.copy(fontSize = 20.sp, color = if (focused) Obs.Text else Obs.Dim))
         if (p.type != "playlist") T(p.type.replaceFirstChar { it.uppercase() }, Obs.Small)
-    }
-}
-
-@Composable
-private fun LikedTile(onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    Column {
-        Tile(onClick, Modifier.fillMaxWidth().aspectRatio(1f), shape = RoundedCornerShape(16.dp), focusedScale = 1.08f, onFocus = { focused = it }) {
-            Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF4B2BD6), Color(0xFF9FD3C7)))), contentAlignment = Alignment.Center) {
-                T("♥", Obs.H1.copy(fontSize = 84.sp, color = Color.White, fontWeight = FontWeight.Bold))
-            }
-        }
-        Spacer(Modifier.height(if (focused) 16.dp else 10.dp))
-        T("Liked Songs", Obs.H3.copy(fontSize = 20.sp, color = if (focused) Obs.Text else Obs.Dim))
     }
 }
